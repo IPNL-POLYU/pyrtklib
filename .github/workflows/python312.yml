@@ -8,9 +8,15 @@ on:
         required: false
         default: false
         type: boolean
+      reuse_run_id:
+        description: "Optional completed workflow run ID whose python-wheels artifact to publish directly"
+        required: false
+        default: ""
+        type: string
 
 jobs:
   build:
+    if: ${{ inputs.reuse_run_id == '' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -130,8 +136,10 @@ jobs:
           path: wheelhouse/*.whl
 
   package-wheels:
+    if: ${{ always() && (inputs.reuse_run_id != '' || needs.build.result == 'success') }}
     permissions:
       contents: write
+      actions: read
     name: Package All Wheels
     runs-on: ubuntu-latest
     needs: build
@@ -141,15 +149,28 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Download all wheel artifacts
+      - name: Download all wheel artifacts (current run)
+        if: ${{ inputs.reuse_run_id == '' }}
         uses: actions/download-artifact@v4
         with:
+          path: downloaded_wheels/
+
+      - name: Download python-wheels artifact (reused run)
+        if: ${{ inputs.reuse_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.reuse_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: python-wheels
           path: downloaded_wheels/
 
       - name: Collect all .whl files into one directory
         run: |
           mkdir -p dist/
           find downloaded_wheels/ -name "*.whl" -exec cp {} dist/ \;
+          COUNT=$(ls -1 dist/*.whl | wc -l)
+          echo "Collected $COUNT wheel files"
+          test "$COUNT" -eq 28
 
       - name: Upload unified artifact for PyPI and Release
         uses: actions/upload-artifact@v4

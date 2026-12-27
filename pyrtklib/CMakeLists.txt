@@ -33,6 +33,26 @@ endforeach()
 
 include(server_fields.cmake)
 
+if(WIN32)
+    set(common "${RTKLIB_SRC_DIR}/rtkcmn.c")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${common}")
+    file(READ "${common}" code)
+    string(REGEX REPLACE "WIN32_FIND_DATA file;[^#]*FindClose\\(h\\);"
+                         "n=pyrtk_expand(path,paths,nmax);" code "${code}")
+    if(NOT code MATCHES "n=pyrtk_expand")
+        message(FATAL_ERROR "Review Windows expath adapter for rtkcmn.c")
+    endif()
+    # RTKLIB launches external decompressors using a quoted command line.
+    replace_required("STARTUPINFO si={0};" "STARTUPINFOW si={0};")
+    replace_required("char cmds[1024];" "wchar_t cmds[4096]=L\"cmd /c \";")
+    replace_required("sprintf(cmds,\"cmd /c %s\",cmd);"
+                     "if (!MultiByteToWideChar(CP_UTF8,0,cmd,-1,cmds+7,4089)) return -1;")
+    replace_required("CreateProcess(NULL,(LPTSTR)cmds" "CreateProcessW(NULL,cmds")
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/binding_rtkcmn.c" CONTENT "${code}")
+    list(REMOVE_ITEM RTK_SRCS "${common}")
+    list(APPEND RTK_SRCS "${CMAKE_CURRENT_BINARY_DIR}/binding_rtkcmn.c")
+endif()
+
 # In b34 rescode() skips atmospheric modelling on iteration zero, but still
 # uses both delays and variances. Initialize them as demo5 does. Keep the
 # pinned submodule untouched and fail visibly if upstream changes this code.
@@ -80,6 +100,13 @@ if(APPLE)
 endif()
 
 if(WIN32)
+    # Visual Studio uses C++ for target-wide COMPILE_LANGUAGE checks in
+    # mixed targets. Force the filesystem adapter on just the C sources.
+    if(MSVC)
+        set_property(SOURCE ${RTK_SRCS} APPEND PROPERTY COMPILE_OPTIONS "/FI${PROJECT_SOURCE_DIR}/win_paths.h")
+    else()
+        set_property(SOURCE ${RTK_SRCS} APPEND PROPERTY COMPILE_OPTIONS "-include${PROJECT_SOURCE_DIR}/win_paths.h")
+    endif()
     target_compile_definitions(pyrtklib PRIVATE WIN32 NOMINMAX)
 endif()
 

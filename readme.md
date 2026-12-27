@@ -2,19 +2,22 @@
 
 ## News
 
-### v0.3.0 — Zero-Copy NumPy, Memory-Safe `CArray` & RTKLIB `v2.4.3-b34` Submodule
+### v0.3.0 — Zero-Copy NumPy, Memory-Safe `CArray`, Full Windows Path Support & RTKLIB `v2.4.3-b34` Submodule
 
-**`v0.3.0` is a major architectural upgrade** that completely rebuilds `pyrtklib` around **strict memory safety** and a **brand-new zero-copy NumPy-native interface**. Earlier versions exposed raw C pointer wrappers (`Arr1D*` / `Arr2D*` and `.ptr`) without bounds or lifetime protection, where out-of-range indexing, C `realloc`, or `freeobs` / `freenav` could easily trigger segmentation faults, use-after-free, or memory leaks. Starting in `v0.3.0`, numeric fields and buffers work directly as zero-copy `numpy.ndarray` views (including vectorized struct column views such as `obs.data.P` and `obs.data.SNR`), struct arrays use bounds-checked `CArray` containers backed by AddressSanitizer-verified reference-counted buffer leases, and functions accept structs, slices, `pyrtklib.zeros(...)`, and `bytearray` directly **without `.ptr`**. **New code should adopt the modern NumPy + `zeros()` interface**; the old `Arr1D*` / `Arr2D*` constructors and `.ptr` accessors are **retained solely for backward compatibility**.
+**`v0.3.0` is a major architectural upgrade** that completely rebuilds `pyrtklib` around **strict memory safety**, a **brand-new zero-copy NumPy-native interface**, and **first-class cross-platform / Windows file path support**. Earlier versions exposed raw C pointer wrappers (`Arr1D*` / `Arr2D*` and `.ptr`) without bounds or lifetime protection—where out-of-range indexing, C `realloc`, or `freeobs` / `freenav` could easily trigger segmentation faults, use-after-free, or memory leaks—and failed on Windows forward-slash wildcards, non-ASCII/Chinese paths, or paths longer than 260 characters. Starting in `v0.3.0`, numeric fields and buffers work directly as zero-copy `numpy.ndarray` views (including vectorized struct column views such as `obs.data.P` and `obs.data.SNR`), struct arrays use bounds-checked `CArray` containers backed by AddressSanitizer-verified reference-counted buffer leases, file APIs natively accept `pathlib.Path` and Unicode/long Windows paths, and functions accept structs, slices, `pyrtklib.zeros(...)`, and `bytearray` directly **without `.ptr`**. **New code should adopt the modern NumPy + `zeros()` + `pathlib.Path` interface**; the old `Arr1D*` / `Arr2D*` constructors and `.ptr` accessors are **retained solely for backward compatibility**.
 
-1. **Unmodified [`tomojitakasu/RTKLIB` `v2.4.3-b34`](https://github.com/tomojitakasu/RTKLIB) Git submodule** with automated AST-based binding generation (`gen_rtk.py`), complete PEP 561 `.pyi` type stubs (`py.typed`), and non-intrusive build-time shims (macOS high baud rates, bounds-safe `strsetopt`, and first-iteration `pntpos` atmosphere variable initialization).
+1. **Unmodified [`tomojitakasu/RTKLIB` `v2.4.3-b34`](https://github.com/tomojitakasu/RTKLIB) Git submodule** with automated AST-based binding generation (`gen_rtk.py`), complete PEP 561 `.pyi` type stubs (`py.typed`), and non-intrusive build-time shims (macOS high baud rates, bounds-safe `strsetopt`, 8 MB server worker stacks, and first-iteration `pntpos` atmosphere variable initialization).
 2. **Zero-copy NumPy buffers & C/F matrix support**:
    - Fixed-size and dynamic struct numeric arrays (`sol.rr`, `obsd.P`, `obsd.SNR`, `nav.cbias`, `rtk.x`, column-major `rtk.P`, etc.) return zero-copy `numpy.ndarray` views directly.
    - Struct arrays expose zero-copy strided column views (e.g., `obs.data.P`, `obs.data.SNR`, `solbuf.data.rr`) for vectorized reads and in-place edits.
    - Linear algebra and matrix routines (`matmul`, `matinv`, `matcpy`, `lsq`, `solve`, `filter`, `lambda_`, etc.) accept both C-contiguous and Fortran-contiguous 2D NumPy arrays.
 3. **Bounds-checked, memory-safe `CArray` (`Arr1D*` / `Arr2D*`)**:
-   - Unified per-buffer reference-counted lifetime leases (`BufferLease`), deep `.copy()` support on data structs, copy-on-realloc promotion for Python-borrowed buffers, and safe resource cleanup on `stream_t` / `rtksvr_t` / `strsvr_t` / `strconv_t`.
+   - Unified per-buffer reference-counted lifetime leases (`BufferLease`), deep `.copy()` support on data structs, copy-on-realloc promotion for Python-borrowed buffers, thread-safe read-only `strsvr_t` / `rtksvr_t` / `gis_t` snapshots, and safe resource cleanup on `stream_t` / `rtksvr_t` / `strsvr_t` / `strconv_t`.
    - `prcopt_default` and `solopt_default` return fresh isolated copies on access so modifying options never mutates global defaults.
-4. **Full backward compatibility with [TASGNSS](https://github.com/PolyU-TASLAB/TASGNSS) & [TDL-GNSS](https://github.com/ebhrz/TDL-GNSS)**:
+4. **First-class Windows Unicode, long-path & `pathlib.Path` support**:
+   - All file readers/writers, `FileWrapper`, `postpos`, and `expath` (which now writes directly back into a Python `list`) accept `pathlib.Path` (`os.PathLike`), `str`, `bytes`, and `Arr1Dchar`.
+   - Non-intrusive Win32 wide-character (`UTF-16`) filesystem bridge supports **Chinese / non-ASCII Unicode paths** (plus legacy Windows ANSI/GBK `bytes`), **both `/` and `\` separators** (including `*`/`?` wildcards), **extended-length paths exceeding `MAX_PATH` (260 characters)**, Unicode paths for external `.gz` decompression, and `RuntimeWarning` diagnostics with resolved paths when RINEX files are missing.
+5. **Full backward compatibility with [TASGNSS](https://github.com/PolyU-TASLAB/TASGNSS) & [TDL-GNSS](https://github.com/ebhrz/TDL-GNSS)**:
    - Unified factory `pyrtklib.zeros(T, shape)` alongside legacy `Arr1D*` / `Arr2D*` constructors and optional `.ptr`.
    - Prebuilt wheels for **Python 3.8–3.13** across Linux (`x86_64`), macOS (`arm64` & `x86_64`), and Windows (`amd64`).
 
@@ -239,6 +242,26 @@ supply required outputs, including `lsq`'s covariance matrix.
 Running stream and RTK servers expose thread-safe read-only byte/config
 snapshots (`strsvr.buff`, `strsvr.pbuf`, `strsvr.conv`, `rtksvr.buff`,
 `rtksvr.pbuf`, `rtksvr.sbuf`), and `gis.data` returns detached layer lists.
+
+### File paths
+
+Pass a string or a `pathlib.Path` to file readers, `FileWrapper` and
+`postpos`. Existing byte strings and `Arr1Dchar` inputs still work.
+On Windows, either slash works for local files, including Unicode names and
+wildcard patterns. Use `"D:/data/test.obs"` or a raw string such as
+`r"D:\data\test.obs"` to avoid Python escape sequences.
+
+Relative paths start at the current working directory. For data beside a
+script, use `Path(__file__).resolve().parent / "data" / "test.obs"`.
+In a notebook, check `Path.cwd()` or supply an absolute path. On Windows,
+a missing RINEX input issues a warning with the resolved path. On Linux
+and macOS the original status-only behavior and native filename matching
+are preserved. Check the return code and record counts for each read.
+
+RTKLIB still uses fixed-size path buffers. Keep input and expanded paths
+under 1024 encoded bytes and leave room for generated output suffixes.
+This limit does not apply to direct `FileWrapper` calls.
+Compressed files require the corresponding external tools on PATH.
 
 ### Build from source
 

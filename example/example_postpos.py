@@ -1,11 +1,15 @@
+from pathlib import Path
 from pyrtklib import *
 
 if __name__ == "__main__":
-    gnss_file_list = []
-    gnss_file_list.append("data/20210714.2.whampoa.ublox.f9p.obs")
-    gnss_file_list.append("data/hksc1950.21f")
-    gnss_file_list.append("data/hksc1950.21n")
-    gnss_file_list.append("data/hksc1950.21o")
+    data_dir = Path(__file__).resolve().parent / "data"
+    # Use the original rover/base example when available, otherwise run
+    # single-point positioning with the two files shipped in this repository.
+    names = ["20210714.2.whampoa.ublox.f9p.obs", "hksc1950.21f", "hksc1950.21n", "hksc1950.21o"]
+    use_base = all((data_dir / name).is_file() for name in names)
+    if not use_base:
+        names = ["F9P_211203_061807.obs", "BRDC00IGS_R_20213370000_01D_MN.rnx"]
+    gnss_file_list = [str(data_dir / name) for name in names]
     output_path = Arr1Dchar("pyexample_output.txt")
 
     trace_lv = 3
@@ -42,8 +46,8 @@ if __name__ == "__main__":
         for j in range(9):
             snrmask.mask[i,j] = 10.0
 
-    prcopt.mode = PMODE_KINEMA
-    prcopt.soltype = 2
+    prcopt.mode = PMODE_KINEMA if use_base else PMODE_SINGLE
+    prcopt.soltype = 2 if use_base else 0
     prcopt.nf = 3
     prcopt.navsys = SYS_ALL
 

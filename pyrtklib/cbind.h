@@ -25,6 +25,9 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#ifdef _WIN32
+#include "win_paths.h"
+#endif
 
 // RTKLIB 2.4.3 defines `#define lock(f) EnterCriticalSection(f)` in rtklib.h,
 // which collides with C++ `std::weak_ptr::lock()`. Undefine those C macros here.
@@ -884,23 +887,78 @@ private:
 
 inline std::string fixed_cstr(const char* s, std::size_t maxlen);
 
-// On Win32, file-path callers use NormPath to work around RTKLIB expath()'s '\\'-only strrchr.
+// Convert path-like objects once. Preserve bytes and legacy C buffers.
+inline std::string path_string(py::handle obj, const char* arg_name) {
+    py::object path;
+    if (py::hasattr(obj, "__fspath__")) {
+        path = py::reinterpret_steal<py::object>(PyOS_FSPath(obj.ptr()));
+        if (!path) throw py::error_already_set();
+        obj = path;
+    }
+#ifndef _WIN32
+    // Round-trip POSIX directory entries returned by os.fsdecode(), including
+    // surrogate-escaped bytes. A backslash here is a literal filename character.
+    if (PyUnicode_Check(obj.ptr())) {
+        path = py::reinterpret_steal<py::object>(PyUnicode_EncodeFSDefault(obj.ptr()));
+        if (!path) throw py::error_already_set();
+        obj = path;
+    }
+#endif
+    ConstBuf<char> cb(obj, arg_name, false);
+    auto value = fixed_cstr(cb.get(), cb.size());
+    if ((PyUnicode_Check(obj.ptr()) || PyBytes_Check(obj.ptr())) &&
+        value.size() < cb.size() &&
+        std::any_of(cb.get() + value.size(), cb.get() + cb.size(), [](char c) { return c != '\0'; }))
+        throw py::value_error(std::string(arg_name) + " contains an embedded NUL");
+    return value;
+}
+
 class NormPath {
 public:
-    explicit NormPath(py::handle obj, const char* arg_name = "arg", bool allow_none = true) {
+    explicit NormPath(py::handle obj, const char* arg_name = "arg", bool allow_none = true,
+                      bool normalize = true) {
         if (!obj || obj.is_none()) {
-            if (!allow_none) {
-                throw py::value_error(std::string("Argument '") + arg_name + "' cannot be None");
-            }
+            if (!allow_none) throw py::value_error(std::string(arg_name) + " cannot be None");
             return;
         }
-        ConstBuf<char> cb(obj, arg_name, allow_none);
-        if (!cb.get()) return;
         has_val_ = true;
-        buf_ = fixed_cstr(cb.get(), cb.size());
+        buf_ = path_string(obj, arg_name);
 #ifdef _WIN32
-        std::replace(buf_.begin(), buf_.end(), '/', '\\');
+        // expath appends UTF-8 filenames. Avoid mixing them with an ANSI
+        // directory prefix from a legacy bytes path.
+        if (normalize && !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, buf_.c_str(), -1, nullptr, 0))
+            buf_ = py::bytes(buf_).attr("decode")("mbcs", "replace").cast<std::string>();
 #endif
+        if (buf_.size() >= MAXSTRPATH)
+            throw py::value_error(std::string(arg_name) + " exceeds RTKLIB's path limit of 1023 bytes");
+#ifdef _WIN32
+        if (normalize) std::replace(buf_.begin(), buf_.end(), '/', '\\');
+#endif
+    }
+    int read_status(int status, const char* function) const {
+#ifdef _WIN32
+        if (status > 0 || buf_.empty()) return status;
+        // A parse failure does not imply a missing file. Use the same wide
+        // path and file search as RTKLIB, including its ANSI fallback.
+        wchar_t wide[2048], full[2048];
+        if (!pyrtk_wpath(buf_.c_str(), wide)) return status;
+        WIN32_FIND_DATAW entry;
+        HANDLE h = pyrtk_first_file(wide, &entry);
+        if (h != INVALID_HANDLE_VALUE) {
+            FindClose(h);
+            return status;
+        }
+        DWORD error = GetLastError();
+        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) return status;
+        DWORD n = GetFullPathNameW(wide, 2048, full, nullptr);
+        auto label = std::wstring(n && n < 2048 ? full : wide);
+        auto msg = py::str("{}: no matching file for {}").attr("format")(function, label);
+        py::module_::import("warnings").attr("warn")(msg, py::handle(PyExc_RuntimeWarning));
+#else
+        // Preserve the original status-only contract for POSIX callers.
+        (void)function;
+#endif
+        return status;
     }
     const char* get() const { return has_val_ ? buf_.c_str() : nullptr; }
     char* get_mut() { return has_val_ ? buf_.data() : nullptr; }
@@ -1131,10 +1189,16 @@ private:
 // ---------------------------------------------------------------------------
 class FileWrapper {
 public:
-    FileWrapper(const char* filename, const char* mode)
-        : file_(std::fopen(filename, mode)) {
+    FileWrapper(py::handle filename, const char* mode) {
+        // Direct FILE* calls never pass through RTKLIB's fixed path arrays.
+        const auto path = path_string(filename, "filename");
+#ifdef _WIN32
+        file_ = pyrtk_fopen(path.c_str(), mode);
+#else
+        file_ = std::fopen(path.c_str(), mode);
+#endif
         if (!file_) {
-            throw std::runtime_error(std::string("Failed to open file: ") + filename);
+            throw std::runtime_error(std::string("Failed to open file: ") + path);
         }
     }
 
@@ -1171,6 +1235,42 @@ private:
 // ---------------------------------------------------------------------------
 // 6. RAII double-pointer wrappers (zero leaks + safe null-padded arrays!)
 // ---------------------------------------------------------------------------
+// expath/reppaths write full paths into caller-provided slots. Python
+// strings are immutable, so allocate native slots and return entries by list.
+class PathResults {
+    py::list output_;
+    std::vector<char> storage_;
+    std::vector<char*> slots_;
+public:
+    PathResults(py::handle output, int count) : output_(output.cast<py::list>()) {
+        if (count < 0) throw py::value_error("nmax must be non-negative");
+        if (count > MAXEXFILE && static_cast<size_t>(count) > output_.size())
+            throw py::value_error("Preallocate the output list for nmax above MAXEXFILE");
+        storage_.resize(static_cast<size_t>(count) * MAXSTRPATH);
+        for (int i = 0; i < count; ++i) slots_.push_back(storage_.data() + i * MAXSTRPATH);
+    }
+    char** get() { return slots_.data(); }
+    int write_back(int n) {
+        auto decode = py::module_::import("os").attr("fsdecode");
+        for (int i = 0; i < n; ++i) {
+            auto value = decode(py::bytes(slots_[i]));
+            if (static_cast<size_t>(i) < output_.size()) output_[i] = value;
+            else output_.append(value);
+        }
+        return n;
+    }
+};
+
+inline std::vector<std::string> string_list(py::handle obj, const char* name, bool paths) {
+    if (!paths) return obj.cast<std::vector<std::string>>();
+    if (PyUnicode_Check(obj.ptr()) || PyBytes_Check(obj.ptr()))
+        throw py::type_error(std::string(name) + " expects a sequence of paths");
+    std::vector<std::string> result;
+    for (auto item : py::reinterpret_borrow<py::iterable>(obj))
+        result.emplace_back(NormPath(item, name, false).get());
+    return result;
+}
+
 class ConstCharPtrArray {
 public:
     explicit ConstCharPtrArray(py::handle obj, const char* arg_name = "arg",
@@ -1185,15 +1285,8 @@ public:
             }
             return;
         }
-        std::vector<std::string> vec = obj.cast<std::vector<std::string>>();
+        auto vec = string_list(obj, arg_name, norm_paths);
         if (min_elems > 0) check_min_size(vec.size(), min_elems, arg_name);
-#ifdef _WIN32
-        if (norm_paths) {
-            for (auto& s : vec) std::replace(s.begin(), s.end(), '/', '\\');
-        }
-#else
-        (void)norm_paths;
-#endif
         strings_ = std::move(vec);
         ptrs_.reserve(strings_.size() + 1);
         for (const auto& s : strings_) {
@@ -1223,16 +1316,11 @@ public:
             }
             return;
         }
-        std::vector<std::string> vec = obj.cast<std::vector<std::string>>();
+        auto vec = string_list(obj, arg_name, norm_paths);
         if (min_elems > 0) check_min_size(vec.size(), min_elems, arg_name);
         buffers_.reserve(vec.size());
         ptrs_.reserve(vec.size() + 1);
         for (auto& s : vec) {
-#ifdef _WIN32
-            if (norm_paths) std::replace(s.begin(), s.end(), '/', '\\');
-#else
-            (void)norm_paths;
-#endif
             std::vector<char> b(s.begin(), s.end());
             b.push_back('\0');
             buffers_.push_back(std::move(b));
@@ -1769,7 +1857,7 @@ inline void set_dynamic_struct_field(py::object self_obj, T*& field,
 // ---------------------------------------------------------------------------
 inline void bind_core_helpers(py::module_& m) {
     py::class_<FileWrapper>(m, "FileWrapper", py::module_local())
-        .def(py::init<const char*, const char*>(), py::arg("filename"), py::arg("mode") = "r")
+        .def(py::init<py::object, const char*>(), py::arg("filename"), py::arg("mode") = "r")
         .def("cleareof", &FileWrapper::cleareof)
         .def("close", &FileWrapper::close)
         .def("is_open", &FileWrapper::is_open)

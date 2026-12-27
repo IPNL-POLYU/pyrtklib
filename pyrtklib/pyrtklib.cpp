@@ -4901,9 +4901,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         rtkbind::ConstBuf<double> _nb_0(A, "A", false, 0);
         matfprint(_nb_0.get(), n, m, p, q, fp.get());
     }, py::arg("A"), py::arg("n"), py::arg("m"), py::arg("p"), py::arg("q"), py::arg("fp"));
-    m.def("matfprint", [](py::object A, int n, int m, int p, int q, const std::string& fp_path, const std::string& fp_mode) -> void {
+    m.def("matfprint", [](py::object A, int n, int m, int p, int q, py::object fp_path, const std::string& fp_mode) -> void {
         rtkbind::ConstBuf<double> _nb_0(A, "A", false, 0);
-        rtkbind::FileWrapper _fw_5(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_5(fp_path, fp_mode.c_str());
         matfprint(_nb_0.get(), n, m, p, q, _fw_5.get());
     }, py::arg("A"), py::arg("n"), py::arg("m"), py::arg("p"), py::arg("q"), py::arg("fp_path"), py::arg("fp_mode"));
     m.def("add_fatal", [](fatalfunc_t func) -> void {
@@ -4989,7 +4989,7 @@ PYBIND11_MODULE(pyrtklib, m) {
         return utc2gmst(t, ut1_utc);
     }, py::arg("t"), py::arg("ut1_utc"));
     m.def("read_leaps", [](py::object file) -> int {
-        rtkbind::ConstBuf<char> _cb_0(file, "file", false, 0);
+        rtkbind::NormPath _cb_0(file, "file", false);
         return read_leaps(_cb_0.get());
     }, py::arg("file"));
     m.def("adjgpsweek", [](int week) -> int {
@@ -5002,22 +5002,28 @@ PYBIND11_MODULE(pyrtklib, m) {
         sleepms(ms);
     }, py::arg("ms"));
     m.def("reppath", [](py::object path, py::object rpath, gtime_t time, py::object rov, py::object base) -> int {
-        rtkbind::ConstBuf<char> _cb_0(path, "path", false, 0);
+        rtkbind::NormPath _cb_0(path, "path", false);
         rtkbind::MutBuf<char> _cb_1(rpath, "rpath", false, 1);
         if (rov.is_none()) rov = py::str("");
         rtkbind::ConstBuf<char> _cb_3(rov, "rov", true, 0);
         if (base.is_none()) base = py::str("");
         rtkbind::ConstBuf<char> _cb_4(base, "base", true, 0);
-        return reppath(_cb_0.get(), _cb_1.get(), time, _cb_3.get(), _cb_4.get());
+        char output[MAXSTRPATH] = {};
+        int status = reppath(_cb_0.get(), output, time, _cb_3.get(), _cb_4.get());
+        if (*output) {
+            rtkbind::check_min_size(_cb_1.size(), std::strlen(output)+1, "output path");
+            std::strcpy(_cb_1.get(), output);
+        }
+        return status;
     }, py::arg("path"), py::arg("rpath"), py::arg("time"), py::arg("rov"), py::arg("base"));
     m.def("reppaths", [](py::object path, py::object rpaths, int nmax, gtime_t ts, gtime_t te, py::object rov, py::object base) -> int {
-        rtkbind::ConstBuf<char> _cb_0(path, "path", false, 0);
-        rtkbind::MutCharPtrArray _cp_1(rpaths, "rpaths", false, 0, false, 0);
+        rtkbind::NormPath _cb_0(path, "path", false);
+        rtkbind::PathResults results(rpaths, nmax);
         if (rov.is_none()) rov = py::str("");
         rtkbind::ConstBuf<char> _cb_5(rov, "rov", true, 0);
         if (base.is_none()) base = py::str("");
         rtkbind::ConstBuf<char> _cb_6(base, "base", true, 0);
-        return reppaths(_cb_0.get(), _cp_1.get(), nmax, ts, te, _cb_5.get(), _cb_6.get());
+        return results.write_back(reppaths(_cb_0.get(), results.get(), nmax, ts, te, _cb_5.get(), _cb_6.get()));
     }, py::arg("path"), py::arg("rpaths"), py::arg("nmax"), py::arg("ts"), py::arg("te"), py::arg("rov"), py::arg("base"));
     m.def("ecef2pos", [](py::object r, py::object pos) -> void {
         rtkbind::ConstBuf<double> _nb_0(r, "r", false, 3);
@@ -5073,7 +5079,7 @@ PYBIND11_MODULE(pyrtklib, m) {
         return dms2deg(_nb_0.get());
     }, py::arg("dms"));
     m.def("readpos", [](py::object file, py::object rcv, py::object pos) -> void {
-        rtkbind::ConstBuf<char> _cb_0(file, "file", false, 0);
+        rtkbind::NormPath _cb_0(file, "file", false);
         rtkbind::ConstBuf<char> _cb_1(rcv, "rcv", false, 0);
         rtkbind::MutBuf<double> _nb_2(pos, "pos", false, 0);
         readpos(_cb_0.get(), _cb_1.get(), _nb_2.get());
@@ -5116,7 +5122,7 @@ PYBIND11_MODULE(pyrtklib, m) {
         return savenav(_cb_0.get(), _sp_1);
     }, py::arg("file"), py::arg("nav"));
     m.def("readblq", [](py::object file, py::object sta, py::object odisp) -> int {
-        rtkbind::ConstBuf<char> _cb_0(file, "file", false, 0);
+        rtkbind::NormPath _cb_0(file, "file", false);
         rtkbind::ConstBuf<char> _cb_1(sta, "sta", false, 0);
         rtkbind::MutBuf<double> _nb_2(odisp, "odisp", false, 66);
         return readblq(_cb_0.get(), _cb_1.get(), _nb_2.get());
@@ -5134,7 +5140,7 @@ PYBIND11_MODULE(pyrtklib, m) {
         return geterp(_sp_0, time, _nb_2.get());
     }, py::arg("erp"), py::arg("time"), py::arg("val"));
     m.def("traceopen", [](py::object file) -> void {
-        rtkbind::ConstBuf<char> _cb_0(file, "file", false, 0);
+        rtkbind::NormPath _cb_0(file, "file", false);
         traceopen(_cb_0.get());
     }, py::arg("file"));
     m.def("traceclose", []() -> void {
@@ -5186,11 +5192,11 @@ PYBIND11_MODULE(pyrtklib, m) {
     }, py::arg("cmd"));
     m.def("expath", [](py::object path, py::object paths, int nmax) -> int {
         rtkbind::NormPath _cb_0(path, "path", false);
-        rtkbind::MutCharPtrArray _cp_1(paths, "paths", false, 0, false, 0);
-        return expath(_cb_0.get(), _cp_1.get(), nmax);
+        rtkbind::PathResults results(paths, nmax);
+        return results.write_back(expath(_cb_0.get(), results.get(), nmax));
     }, py::arg("path"), py::arg("paths"), py::arg("nmax"));
     m.def("createdir", [](py::object path) -> void {
-        rtkbind::ConstBuf<char> _cb_0(path, "path", false, 0);
+        rtkbind::NormPath _cb_0(path, "path", false);
         createdir(_cb_0.get());
     }, py::arg("path"));
     m.def("satazel", [](py::object pos, py::object e, py::object azel) -> double {
@@ -5315,7 +5321,7 @@ PYBIND11_MODULE(pyrtklib, m) {
         tidedisp(tutc, _nb_1.get(), opt, _sp_3, _nb_4.get(), _nb_5.get());
     }, py::arg("tutc"), py::arg("rr"), py::arg("opt"), py::arg("erp"), py::arg("odisp"), py::arg("dr"));
     m.def("opengeoid", [](int model, py::object file) -> int {
-        rtkbind::ConstBuf<char> _cb_1(file, "file", false, 0);
+        rtkbind::NormPath _cb_1(file, "file", false);
         return opengeoid(model, _cb_1.get());
     }, py::arg("model"), py::arg("file"));
     m.def("closegeoid", []() -> void {
@@ -5326,7 +5332,7 @@ PYBIND11_MODULE(pyrtklib, m) {
         return geoidh(_nb_0.get());
     }, py::arg("pos"));
     m.def("loaddatump", [](py::object file) -> int {
-        rtkbind::ConstBuf<char> _cb_0(file, "file", false, 0);
+        rtkbind::NormPath _cb_0(file, "file", false);
         return loaddatump(_cb_0.get());
     }, py::arg("file"));
     m.def("tokyo2jgd", [](py::object pos) -> int {
@@ -5346,7 +5352,7 @@ PYBIND11_MODULE(pyrtklib, m) {
         sta_t* _sp_5 = rtkbind::extract_struct_ptr<sta_t>(sta, "sta", true, 1);
         if (_sp_3) rtkbind::prepare_struct_for_c(_sp_3, obs, true);
         if (_sp_4) rtkbind::prepare_struct_for_c(_sp_4, nav, true);
-        return readrnx(_cb_0.get(), rcv, _cb_2.get(), _sp_3, _sp_4, _sp_5);
+        return _cb_0.read_status(readrnx(_cb_0.get(), rcv, _cb_2.get(), _sp_3, _sp_4, _sp_5), "readrnx");
     }, py::arg("file"), py::arg("rcv"), py::arg("opt"), py::arg("obs"), py::arg("nav"), py::arg("sta"));
     m.def("readrnxt", [](py::object file, int rcv, gtime_t ts, gtime_t te, double tint, py::object opt, py::object obs, py::object nav, py::object sta) -> int {
         rtkbind::NormPath _cb_0(file, "file", false);
@@ -5357,13 +5363,13 @@ PYBIND11_MODULE(pyrtklib, m) {
         sta_t* _sp_8 = rtkbind::extract_struct_ptr<sta_t>(sta, "sta", true, 1);
         if (_sp_6) rtkbind::prepare_struct_for_c(_sp_6, obs, true);
         if (_sp_7) rtkbind::prepare_struct_for_c(_sp_7, nav, true);
-        return readrnxt(_cb_0.get(), rcv, ts, te, tint, _cb_5.get(), _sp_6, _sp_7, _sp_8);
+        return _cb_0.read_status(readrnxt(_cb_0.get(), rcv, ts, te, tint, _cb_5.get(), _sp_6, _sp_7, _sp_8), "readrnxt");
     }, py::arg("file"), py::arg("rcv"), py::arg("ts"), py::arg("te"), py::arg("tint"), py::arg("opt"), py::arg("obs"), py::arg("nav"), py::arg("sta"));
     m.def("readrnxc", [](py::object file, py::object nav) -> int {
         rtkbind::NormPath _cb_0(file, "file", false);
         nav_t* _sp_1 = rtkbind::extract_struct_ptr<nav_t>(nav, "nav", false, 1);
         if (_sp_1) rtkbind::prepare_struct_for_c(_sp_1, nav, true);
-        return readrnxc(_cb_0.get(), _sp_1);
+        return _cb_0.read_status(readrnxc(_cb_0.get(), _sp_1), "readrnxc");
     }, py::arg("file"), py::arg("nav"));
     m.def("outrnxobsh", [](rtkbind::FileWrapper& fp, py::object opt, py::object nav) -> int {
         rnxopt_t* _sp_1 = rtkbind::extract_struct_ptr<rnxopt_t>(opt, "opt", false, 1);
@@ -5371,8 +5377,8 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_2) rtkbind::clamp_struct_counts(_sp_2);
         return outrnxobsh(fp.get(), _sp_1, _sp_2);
     }, py::arg("fp"), py::arg("opt"), py::arg("nav"));
-    m.def("outrnxobsh", [](const std::string& fp_path, const std::string& fp_mode, py::object opt, py::object nav) -> int {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("outrnxobsh", [](py::object fp_path, const std::string& fp_mode, py::object opt, py::object nav) -> int {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         rnxopt_t* _sp_1 = rtkbind::extract_struct_ptr<rnxopt_t>(opt, "opt", false, 1);
         nav_t* _sp_2 = rtkbind::extract_struct_ptr<nav_t>(nav, "nav", true, 1);
         if (_sp_2) rtkbind::clamp_struct_counts(_sp_2);
@@ -5383,8 +5389,8 @@ PYBIND11_MODULE(pyrtklib, m) {
         obsd_t* _sp_2 = rtkbind::extract_struct_ptr<obsd_t>(obs, "obs", false, (n > 0 ? static_cast<std::size_t>(n) : 0));
         return outrnxobsb(fp.get(), _sp_1, _sp_2, n, epflag);
     }, py::arg("fp"), py::arg("opt"), py::arg("obs"), py::arg("n"), py::arg("epflag"));
-    m.def("outrnxobsb", [](const std::string& fp_path, const std::string& fp_mode, py::object opt, py::object obs, int n, int epflag) -> int {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("outrnxobsb", [](py::object fp_path, const std::string& fp_mode, py::object opt, py::object obs, int n, int epflag) -> int {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         rnxopt_t* _sp_1 = rtkbind::extract_struct_ptr<rnxopt_t>(opt, "opt", false, 1);
         obsd_t* _sp_2 = rtkbind::extract_struct_ptr<obsd_t>(obs, "obs", false, (n > 0 ? static_cast<std::size_t>(n) : 0));
         return outrnxobsb(_fw_0.get(), _sp_1, _sp_2, n, epflag);
@@ -5395,8 +5401,8 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_2) rtkbind::clamp_struct_counts(_sp_2);
         return outrnxnavh(fp.get(), _sp_1, _sp_2);
     }, py::arg("fp"), py::arg("opt"), py::arg("nav"));
-    m.def("outrnxnavh", [](const std::string& fp_path, const std::string& fp_mode, py::object opt, py::object nav) -> int {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("outrnxnavh", [](py::object fp_path, const std::string& fp_mode, py::object opt, py::object nav) -> int {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         rnxopt_t* _sp_1 = rtkbind::extract_struct_ptr<rnxopt_t>(opt, "opt", false, 1);
         nav_t* _sp_2 = rtkbind::extract_struct_ptr<nav_t>(nav, "nav", true, 1);
         if (_sp_2) rtkbind::clamp_struct_counts(_sp_2);
@@ -5408,8 +5414,8 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_2) rtkbind::clamp_struct_counts(_sp_2);
         return outrnxgnavh(fp.get(), _sp_1, _sp_2);
     }, py::arg("fp"), py::arg("opt"), py::arg("nav"));
-    m.def("outrnxgnavh", [](const std::string& fp_path, const std::string& fp_mode, py::object opt, py::object nav) -> int {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("outrnxgnavh", [](py::object fp_path, const std::string& fp_mode, py::object opt, py::object nav) -> int {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         rnxopt_t* _sp_1 = rtkbind::extract_struct_ptr<rnxopt_t>(opt, "opt", false, 1);
         nav_t* _sp_2 = rtkbind::extract_struct_ptr<nav_t>(nav, "nav", true, 1);
         if (_sp_2) rtkbind::clamp_struct_counts(_sp_2);
@@ -5421,8 +5427,8 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_2) rtkbind::clamp_struct_counts(_sp_2);
         return outrnxhnavh(fp.get(), _sp_1, _sp_2);
     }, py::arg("fp"), py::arg("opt"), py::arg("nav"));
-    m.def("outrnxhnavh", [](const std::string& fp_path, const std::string& fp_mode, py::object opt, py::object nav) -> int {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("outrnxhnavh", [](py::object fp_path, const std::string& fp_mode, py::object opt, py::object nav) -> int {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         rnxopt_t* _sp_1 = rtkbind::extract_struct_ptr<rnxopt_t>(opt, "opt", false, 1);
         nav_t* _sp_2 = rtkbind::extract_struct_ptr<nav_t>(nav, "nav", true, 1);
         if (_sp_2) rtkbind::clamp_struct_counts(_sp_2);
@@ -5434,8 +5440,8 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_2) rtkbind::clamp_struct_counts(_sp_2);
         return outrnxlnavh(fp.get(), _sp_1, _sp_2);
     }, py::arg("fp"), py::arg("opt"), py::arg("nav"));
-    m.def("outrnxlnavh", [](const std::string& fp_path, const std::string& fp_mode, py::object opt, py::object nav) -> int {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("outrnxlnavh", [](py::object fp_path, const std::string& fp_mode, py::object opt, py::object nav) -> int {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         rnxopt_t* _sp_1 = rtkbind::extract_struct_ptr<rnxopt_t>(opt, "opt", false, 1);
         nav_t* _sp_2 = rtkbind::extract_struct_ptr<nav_t>(nav, "nav", true, 1);
         if (_sp_2) rtkbind::clamp_struct_counts(_sp_2);
@@ -5447,8 +5453,8 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_2) rtkbind::clamp_struct_counts(_sp_2);
         return outrnxqnavh(fp.get(), _sp_1, _sp_2);
     }, py::arg("fp"), py::arg("opt"), py::arg("nav"));
-    m.def("outrnxqnavh", [](const std::string& fp_path, const std::string& fp_mode, py::object opt, py::object nav) -> int {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("outrnxqnavh", [](py::object fp_path, const std::string& fp_mode, py::object opt, py::object nav) -> int {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         rnxopt_t* _sp_1 = rtkbind::extract_struct_ptr<rnxopt_t>(opt, "opt", false, 1);
         nav_t* _sp_2 = rtkbind::extract_struct_ptr<nav_t>(nav, "nav", true, 1);
         if (_sp_2) rtkbind::clamp_struct_counts(_sp_2);
@@ -5460,8 +5466,8 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_2) rtkbind::clamp_struct_counts(_sp_2);
         return outrnxcnavh(fp.get(), _sp_1, _sp_2);
     }, py::arg("fp"), py::arg("opt"), py::arg("nav"));
-    m.def("outrnxcnavh", [](const std::string& fp_path, const std::string& fp_mode, py::object opt, py::object nav) -> int {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("outrnxcnavh", [](py::object fp_path, const std::string& fp_mode, py::object opt, py::object nav) -> int {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         rnxopt_t* _sp_1 = rtkbind::extract_struct_ptr<rnxopt_t>(opt, "opt", false, 1);
         nav_t* _sp_2 = rtkbind::extract_struct_ptr<nav_t>(nav, "nav", true, 1);
         if (_sp_2) rtkbind::clamp_struct_counts(_sp_2);
@@ -5473,8 +5479,8 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_2) rtkbind::clamp_struct_counts(_sp_2);
         return outrnxinavh(fp.get(), _sp_1, _sp_2);
     }, py::arg("fp"), py::arg("opt"), py::arg("nav"));
-    m.def("outrnxinavh", [](const std::string& fp_path, const std::string& fp_mode, py::object opt, py::object nav) -> int {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("outrnxinavh", [](py::object fp_path, const std::string& fp_mode, py::object opt, py::object nav) -> int {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         rnxopt_t* _sp_1 = rtkbind::extract_struct_ptr<rnxopt_t>(opt, "opt", false, 1);
         nav_t* _sp_2 = rtkbind::extract_struct_ptr<nav_t>(nav, "nav", true, 1);
         if (_sp_2) rtkbind::clamp_struct_counts(_sp_2);
@@ -5485,8 +5491,8 @@ PYBIND11_MODULE(pyrtklib, m) {
         eph_t* _sp_2 = rtkbind::extract_struct_ptr<eph_t>(eph, "eph", false, 1);
         return outrnxnavb(fp.get(), _sp_1, _sp_2);
     }, py::arg("fp"), py::arg("opt"), py::arg("eph"));
-    m.def("outrnxnavb", [](const std::string& fp_path, const std::string& fp_mode, py::object opt, py::object eph) -> int {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("outrnxnavb", [](py::object fp_path, const std::string& fp_mode, py::object opt, py::object eph) -> int {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         rnxopt_t* _sp_1 = rtkbind::extract_struct_ptr<rnxopt_t>(opt, "opt", false, 1);
         eph_t* _sp_2 = rtkbind::extract_struct_ptr<eph_t>(eph, "eph", false, 1);
         return outrnxnavb(_fw_0.get(), _sp_1, _sp_2);
@@ -5496,8 +5502,8 @@ PYBIND11_MODULE(pyrtklib, m) {
         geph_t* _sp_2 = rtkbind::extract_struct_ptr<geph_t>(geph, "geph", false, 1);
         return outrnxgnavb(fp.get(), _sp_1, _sp_2);
     }, py::arg("fp"), py::arg("opt"), py::arg("geph"));
-    m.def("outrnxgnavb", [](const std::string& fp_path, const std::string& fp_mode, py::object opt, py::object geph) -> int {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("outrnxgnavb", [](py::object fp_path, const std::string& fp_mode, py::object opt, py::object geph) -> int {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         rnxopt_t* _sp_1 = rtkbind::extract_struct_ptr<rnxopt_t>(opt, "opt", false, 1);
         geph_t* _sp_2 = rtkbind::extract_struct_ptr<geph_t>(geph, "geph", false, 1);
         return outrnxgnavb(_fw_0.get(), _sp_1, _sp_2);
@@ -5507,21 +5513,27 @@ PYBIND11_MODULE(pyrtklib, m) {
         seph_t* _sp_2 = rtkbind::extract_struct_ptr<seph_t>(seph, "seph", false, 1);
         return outrnxhnavb(fp.get(), _sp_1, _sp_2);
     }, py::arg("fp"), py::arg("opt"), py::arg("seph"));
-    m.def("outrnxhnavb", [](const std::string& fp_path, const std::string& fp_mode, py::object opt, py::object seph) -> int {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("outrnxhnavb", [](py::object fp_path, const std::string& fp_mode, py::object opt, py::object seph) -> int {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         rnxopt_t* _sp_1 = rtkbind::extract_struct_ptr<rnxopt_t>(opt, "opt", false, 1);
         seph_t* _sp_2 = rtkbind::extract_struct_ptr<seph_t>(seph, "seph", false, 1);
         return outrnxhnavb(_fw_0.get(), _sp_1, _sp_2);
     }, py::arg("fp_path"), py::arg("fp_mode"), py::arg("opt"), py::arg("seph"));
     m.def("rtk_uncompress", [](py::object file, py::object uncfile) -> int {
-        rtkbind::ConstBuf<char> _cb_0(file, "file", false, 0);
+        rtkbind::NormPath _cb_0(file, "file", false);
         rtkbind::MutBuf<char> _cb_1(uncfile, "uncfile", false, 1);
-        return rtk_uncompress(_cb_0.get(), _cb_1.get());
+        char output[MAXSTRPATH] = {};
+        int status = rtk_uncompress(_cb_0.get(), output);
+        if (*output) {
+            rtkbind::check_min_size(_cb_1.size(), std::strlen(output)+1, "output path");
+            std::strcpy(_cb_1.get(), output);
+        }
+        return status;
     }, py::arg("file"), py::arg("uncfile"));
     m.def("convrnx", [](int format, py::object opt, py::object file, py::object ofile) -> int {
         rnxopt_t* _sp_1 = rtkbind::extract_struct_ptr<rnxopt_t>(opt, "opt", false, 1);
-        rtkbind::ConstBuf<char> _cb_2(file, "file", false, 0);
-        rtkbind::MutCharPtrArray _cp_3(ofile, "ofile", false, 0, false, 0);
+        rtkbind::NormPath _cb_2(file, "file", false);
+        rtkbind::MutCharPtrArray _cp_3(ofile, "ofile", false, 9, true, 0);
         return convrnx(format, _sp_1, _cb_2.get(), _cp_3.get());
     }, py::arg("format"), py::arg("opt"), py::arg("file"), py::arg("ofile"));
     m.def("init_rnxctr", [](py::object rnx) -> int {
@@ -5534,9 +5546,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, rnx, false);
         return open_rnxctr(_sp_0, fp.get());
     }, py::arg("rnx"), py::arg("fp"));
-    m.def("open_rnxctr", [](py::object rnx, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("open_rnxctr", [](py::object rnx, py::object fp_path, const std::string& fp_mode) -> int {
         rnxctr_t* _sp_0 = rtkbind::extract_struct_ptr<rnxctr_t>(rnx, "rnx", false, 1);
-        rtkbind::FileWrapper _fw_1(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_1(fp_path, fp_mode.c_str());
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, rnx, false);
         return open_rnxctr(_sp_0, _fw_1.get());
     }, py::arg("rnx"), py::arg("fp_path"), py::arg("fp_mode"));
@@ -5545,9 +5557,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, rnx, false);
         return input_rnxctr(_sp_0, fp.get());
     }, py::arg("rnx"), py::arg("fp"));
-    m.def("input_rnxctr", [](py::object rnx, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("input_rnxctr", [](py::object rnx, py::object fp_path, const std::string& fp_mode) -> int {
         rnxctr_t* _sp_0 = rtkbind::extract_struct_ptr<rnxctr_t>(rnx, "rnx", false, 1);
-        rtkbind::FileWrapper _fw_1(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_1(fp_path, fp_mode.c_str());
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, rnx, false);
         return input_rnxctr(_sp_0, _fw_1.get());
     }, py::arg("rnx"), py::arg("fp_path"), py::arg("fp_mode"));
@@ -5635,7 +5647,7 @@ PYBIND11_MODULE(pyrtklib, m) {
         readsp3(_cb_0.get(), _sp_1, opt);
     }, py::arg("file"), py::arg("nav"), py::arg("opt"));
     m.def("readsap", [](py::object file, gtime_t time, py::object nav) -> int {
-        rtkbind::ConstBuf<char> _cb_0(file, "file", false, 0);
+        rtkbind::NormPath _cb_0(file, "file", false);
         nav_t* _sp_2 = rtkbind::extract_struct_ptr<nav_t>(nav, "nav", false, 1);
         if (_sp_2) rtkbind::prepare_struct_for_c(_sp_2, nav, true);
         return readsap(_cb_0.get(), time, _sp_2);
@@ -5775,9 +5787,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_rawf(_sp_0, format, fp.get());
     }, py::arg("raw"), py::arg("format"), py::arg("fp"));
-    m.def("input_rawf", [](py::object raw, int format, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("input_rawf", [](py::object raw, int format, py::object fp_path, const std::string& fp_mode) -> int {
         raw_t* _sp_0 = rtkbind::extract_struct_ptr<raw_t>(raw, "raw", false, 1);
-        rtkbind::FileWrapper _fw_2(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_2(fp_path, fp_mode.c_str());
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_rawf(_sp_0, format, _fw_2.get());
     }, py::arg("raw"), py::arg("format"), py::arg("fp_path"), py::arg("fp_mode"));
@@ -5851,9 +5863,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_oem4f(_sp_0, fp.get());
     }, py::arg("raw"), py::arg("fp"));
-    m.def("input_oem4f", [](py::object raw, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("input_oem4f", [](py::object raw, py::object fp_path, const std::string& fp_mode) -> int {
         raw_t* _sp_0 = rtkbind::extract_struct_ptr<raw_t>(raw, "raw", false, 1);
-        rtkbind::FileWrapper _fw_1(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_1(fp_path, fp_mode.c_str());
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_oem4f(_sp_0, _fw_1.get());
     }, py::arg("raw"), py::arg("fp_path"), py::arg("fp_mode"));
@@ -5862,9 +5874,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_oem3f(_sp_0, fp.get());
     }, py::arg("raw"), py::arg("fp"));
-    m.def("input_oem3f", [](py::object raw, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("input_oem3f", [](py::object raw, py::object fp_path, const std::string& fp_mode) -> int {
         raw_t* _sp_0 = rtkbind::extract_struct_ptr<raw_t>(raw, "raw", false, 1);
-        rtkbind::FileWrapper _fw_1(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_1(fp_path, fp_mode.c_str());
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_oem3f(_sp_0, _fw_1.get());
     }, py::arg("raw"), py::arg("fp_path"), py::arg("fp_mode"));
@@ -5873,9 +5885,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_ubxf(_sp_0, fp.get());
     }, py::arg("raw"), py::arg("fp"));
-    m.def("input_ubxf", [](py::object raw, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("input_ubxf", [](py::object raw, py::object fp_path, const std::string& fp_mode) -> int {
         raw_t* _sp_0 = rtkbind::extract_struct_ptr<raw_t>(raw, "raw", false, 1);
-        rtkbind::FileWrapper _fw_1(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_1(fp_path, fp_mode.c_str());
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_ubxf(_sp_0, _fw_1.get());
     }, py::arg("raw"), py::arg("fp_path"), py::arg("fp_mode"));
@@ -5884,9 +5896,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_ss2f(_sp_0, fp.get());
     }, py::arg("raw"), py::arg("fp"));
-    m.def("input_ss2f", [](py::object raw, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("input_ss2f", [](py::object raw, py::object fp_path, const std::string& fp_mode) -> int {
         raw_t* _sp_0 = rtkbind::extract_struct_ptr<raw_t>(raw, "raw", false, 1);
-        rtkbind::FileWrapper _fw_1(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_1(fp_path, fp_mode.c_str());
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_ss2f(_sp_0, _fw_1.get());
     }, py::arg("raw"), py::arg("fp_path"), py::arg("fp_mode"));
@@ -5895,9 +5907,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_cresf(_sp_0, fp.get());
     }, py::arg("raw"), py::arg("fp"));
-    m.def("input_cresf", [](py::object raw, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("input_cresf", [](py::object raw, py::object fp_path, const std::string& fp_mode) -> int {
         raw_t* _sp_0 = rtkbind::extract_struct_ptr<raw_t>(raw, "raw", false, 1);
-        rtkbind::FileWrapper _fw_1(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_1(fp_path, fp_mode.c_str());
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_cresf(_sp_0, _fw_1.get());
     }, py::arg("raw"), py::arg("fp_path"), py::arg("fp_mode"));
@@ -5906,9 +5918,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_stqf(_sp_0, fp.get());
     }, py::arg("raw"), py::arg("fp"));
-    m.def("input_stqf", [](py::object raw, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("input_stqf", [](py::object raw, py::object fp_path, const std::string& fp_mode) -> int {
         raw_t* _sp_0 = rtkbind::extract_struct_ptr<raw_t>(raw, "raw", false, 1);
-        rtkbind::FileWrapper _fw_1(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_1(fp_path, fp_mode.c_str());
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_stqf(_sp_0, _fw_1.get());
     }, py::arg("raw"), py::arg("fp_path"), py::arg("fp_mode"));
@@ -5917,9 +5929,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_javadf(_sp_0, fp.get());
     }, py::arg("raw"), py::arg("fp"));
-    m.def("input_javadf", [](py::object raw, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("input_javadf", [](py::object raw, py::object fp_path, const std::string& fp_mode) -> int {
         raw_t* _sp_0 = rtkbind::extract_struct_ptr<raw_t>(raw, "raw", false, 1);
-        rtkbind::FileWrapper _fw_1(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_1(fp_path, fp_mode.c_str());
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_javadf(_sp_0, _fw_1.get());
     }, py::arg("raw"), py::arg("fp_path"), py::arg("fp_mode"));
@@ -5928,9 +5940,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_nvsf(_sp_0, fp.get());
     }, py::arg("raw"), py::arg("fp"));
-    m.def("input_nvsf", [](py::object raw, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("input_nvsf", [](py::object raw, py::object fp_path, const std::string& fp_mode) -> int {
         raw_t* _sp_0 = rtkbind::extract_struct_ptr<raw_t>(raw, "raw", false, 1);
-        rtkbind::FileWrapper _fw_1(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_1(fp_path, fp_mode.c_str());
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_nvsf(_sp_0, _fw_1.get());
     }, py::arg("raw"), py::arg("fp_path"), py::arg("fp_mode"));
@@ -5939,9 +5951,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_bnxf(_sp_0, fp.get());
     }, py::arg("raw"), py::arg("fp"));
-    m.def("input_bnxf", [](py::object raw, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("input_bnxf", [](py::object raw, py::object fp_path, const std::string& fp_mode) -> int {
         raw_t* _sp_0 = rtkbind::extract_struct_ptr<raw_t>(raw, "raw", false, 1);
-        rtkbind::FileWrapper _fw_1(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_1(fp_path, fp_mode.c_str());
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_bnxf(_sp_0, _fw_1.get());
     }, py::arg("raw"), py::arg("fp_path"), py::arg("fp_mode"));
@@ -5950,9 +5962,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_rt17f(_sp_0, fp.get());
     }, py::arg("raw"), py::arg("fp"));
-    m.def("input_rt17f", [](py::object raw, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("input_rt17f", [](py::object raw, py::object fp_path, const std::string& fp_mode) -> int {
         raw_t* _sp_0 = rtkbind::extract_struct_ptr<raw_t>(raw, "raw", false, 1);
-        rtkbind::FileWrapper _fw_1(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_1(fp_path, fp_mode.c_str());
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_rt17f(_sp_0, _fw_1.get());
     }, py::arg("raw"), py::arg("fp_path"), py::arg("fp_mode"));
@@ -5961,9 +5973,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_sbff(_sp_0, fp.get());
     }, py::arg("raw"), py::arg("fp"));
-    m.def("input_sbff", [](py::object raw, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("input_sbff", [](py::object raw, py::object fp_path, const std::string& fp_mode) -> int {
         raw_t* _sp_0 = rtkbind::extract_struct_ptr<raw_t>(raw, "raw", false, 1);
-        rtkbind::FileWrapper _fw_1(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_1(fp_path, fp_mode.c_str());
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, raw, false);
         return input_sbff(_sp_0, _fw_1.get());
     }, py::arg("raw"), py::arg("fp_path"), py::arg("fp_mode"));
@@ -6002,9 +6014,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, rtcm, false);
         return input_rtcm2f(_sp_0, fp.get());
     }, py::arg("rtcm"), py::arg("fp"));
-    m.def("input_rtcm2f", [](py::object rtcm, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("input_rtcm2f", [](py::object rtcm, py::object fp_path, const std::string& fp_mode) -> int {
         rtcm_t* _sp_0 = rtkbind::extract_struct_ptr<rtcm_t>(rtcm, "rtcm", false, 1);
-        rtkbind::FileWrapper _fw_1(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_1(fp_path, fp_mode.c_str());
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, rtcm, false);
         return input_rtcm2f(_sp_0, _fw_1.get());
     }, py::arg("rtcm"), py::arg("fp_path"), py::arg("fp_mode"));
@@ -6013,9 +6025,9 @@ PYBIND11_MODULE(pyrtklib, m) {
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, rtcm, false);
         return input_rtcm3f(_sp_0, fp.get());
     }, py::arg("rtcm"), py::arg("fp"));
-    m.def("input_rtcm3f", [](py::object rtcm, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("input_rtcm3f", [](py::object rtcm, py::object fp_path, const std::string& fp_mode) -> int {
         rtcm_t* _sp_0 = rtkbind::extract_struct_ptr<rtcm_t>(rtcm, "rtcm", false, 1);
-        rtkbind::FileWrapper _fw_1(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_1(fp_path, fp_mode.c_str());
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, rtcm, false);
         return input_rtcm3f(_sp_0, _fw_1.get());
     }, py::arg("rtcm"), py::arg("fp_path"), py::arg("fp_mode"));
@@ -6111,8 +6123,8 @@ PYBIND11_MODULE(pyrtklib, m) {
         prcopt_t* _sp_1 = rtkbind::extract_struct_ptr<prcopt_t>(opt, "opt", false, 1);
         outprcopt(fp.get(), _sp_1);
     }, py::arg("fp"), py::arg("opt"));
-    m.def("outprcopt", [](const std::string& fp_path, const std::string& fp_mode, py::object opt) -> void {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("outprcopt", [](py::object fp_path, const std::string& fp_mode, py::object opt) -> void {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         prcopt_t* _sp_1 = rtkbind::extract_struct_ptr<prcopt_t>(opt, "opt", false, 1);
         outprcopt(_fw_0.get(), _sp_1);
     }, py::arg("fp_path"), py::arg("fp_mode"), py::arg("opt"));
@@ -6120,8 +6132,8 @@ PYBIND11_MODULE(pyrtklib, m) {
         solopt_t* _sp_1 = rtkbind::extract_struct_ptr<solopt_t>(opt, "opt", false, 1);
         outsolhead(fp.get(), _sp_1);
     }, py::arg("fp"), py::arg("opt"));
-    m.def("outsolhead", [](const std::string& fp_path, const std::string& fp_mode, py::object opt) -> void {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("outsolhead", [](py::object fp_path, const std::string& fp_mode, py::object opt) -> void {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         solopt_t* _sp_1 = rtkbind::extract_struct_ptr<solopt_t>(opt, "opt", false, 1);
         outsolhead(_fw_0.get(), _sp_1);
     }, py::arg("fp_path"), py::arg("fp_mode"), py::arg("opt"));
@@ -6131,8 +6143,8 @@ PYBIND11_MODULE(pyrtklib, m) {
         solopt_t* _sp_3 = rtkbind::extract_struct_ptr<solopt_t>(opt, "opt", false, 1);
         outsol(fp.get(), _sp_1, _nb_2.get(), _sp_3);
     }, py::arg("fp"), py::arg("sol"), py::arg("rb"), py::arg("opt"));
-    m.def("outsol", [](const std::string& fp_path, const std::string& fp_mode, py::object sol, py::object rb, py::object opt) -> void {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("outsol", [](py::object fp_path, const std::string& fp_mode, py::object sol, py::object rb, py::object opt) -> void {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         sol_t* _sp_1 = rtkbind::extract_struct_ptr<sol_t>(sol, "sol", false, 1);
         rtkbind::ConstBuf<double> _nb_2(rb, "rb", true, 0);
         solopt_t* _sp_3 = rtkbind::extract_struct_ptr<solopt_t>(opt, "opt", false, 1);
@@ -6144,8 +6156,8 @@ PYBIND11_MODULE(pyrtklib, m) {
         solopt_t* _sp_3 = rtkbind::extract_struct_ptr<solopt_t>(opt, "opt", false, 1);
         outsolex(fp.get(), _sp_1, _sp_2, _sp_3);
     }, py::arg("fp"), py::arg("sol"), py::arg("ssat"), py::arg("opt"));
-    m.def("outsolex", [](const std::string& fp_path, const std::string& fp_mode, py::object sol, py::object ssat, py::object opt) -> void {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("outsolex", [](py::object fp_path, const std::string& fp_mode, py::object sol, py::object ssat, py::object opt) -> void {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         sol_t* _sp_1 = rtkbind::extract_struct_ptr<sol_t>(sol, "sol", false, 1);
         ssat_t* _sp_2 = rtkbind::extract_struct_ptr<ssat_t>(ssat, "ssat", false, 1);
         solopt_t* _sp_3 = rtkbind::extract_struct_ptr<solopt_t>(opt, "opt", false, 1);
@@ -6174,14 +6186,16 @@ PYBIND11_MODULE(pyrtklib, m) {
         return outnmea_gsv(_nb_0.get(), _sp_1, _sp_2);
     }, py::arg("buff"), py::arg("sol"), py::arg("ssat"));
     m.def("convkml", [](py::object infile, py::object outfile, gtime_t ts, gtime_t te, double tint, int qflg, py::object offset, int tcolor, int pcolor, int outalt, int outtime) -> int {
-        rtkbind::ConstBuf<char> _cb_0(infile, "infile", false, 0);
-        rtkbind::ConstBuf<char> _cb_1(outfile, "outfile", true, 0);
+        rtkbind::NormPath _cb_0(infile, "infile", false);
+        if (outfile.is_none()) outfile = py::str("");
+        rtkbind::NormPath _cb_1(outfile, "outfile", true);
         rtkbind::MutBuf<double> _nb_6(offset, "offset", false, 0);
         return convkml(_cb_0.get(), _cb_1.get(), ts, te, tint, qflg, _nb_6.get(), tcolor, pcolor, outalt, outtime);
     }, py::arg("infile"), py::arg("outfile"), py::arg("ts"), py::arg("te"), py::arg("tint"), py::arg("qflg"), py::arg("offset"), py::arg("tcolor"), py::arg("pcolor"), py::arg("outalt"), py::arg("outtime"));
     m.def("convgpx", [](py::object infile, py::object outfile, gtime_t ts, gtime_t te, double tint, int qflg, py::object offset, int outtrk, int outpnt, int outalt, int outtime) -> int {
-        rtkbind::ConstBuf<char> _cb_0(infile, "infile", false, 0);
-        rtkbind::ConstBuf<char> _cb_1(outfile, "outfile", true, 0);
+        rtkbind::NormPath _cb_0(infile, "infile", false);
+        if (outfile.is_none()) outfile = py::str("");
+        rtkbind::NormPath _cb_1(outfile, "outfile", true);
         rtkbind::MutBuf<double> _nb_6(offset, "offset", false, 0);
         return convgpx(_cb_0.get(), _cb_1.get(), ts, te, tint, qflg, _nb_6.get(), outtrk, outpnt, outalt, outtime);
     }, py::arg("infile"), py::arg("outfile"), py::arg("ts"), py::arg("te"), py::arg("tint"), py::arg("qflg"), py::arg("offset"), py::arg("outtrk"), py::arg("outpnt"), py::arg("outalt"), py::arg("outtime"));
@@ -6201,8 +6215,8 @@ PYBIND11_MODULE(pyrtklib, m) {
         sbsmsg_t* _sp_1 = rtkbind::extract_struct_ptr<sbsmsg_t>(sbsmsg, "sbsmsg", false, 1);
         sbsoutmsg(fp.get(), _sp_1);
     }, py::arg("fp"), py::arg("sbsmsg"));
-    m.def("sbsoutmsg", [](const std::string& fp_path, const std::string& fp_mode, py::object sbsmsg) -> void {
-        rtkbind::FileWrapper _fw_0(fp_path.c_str(), fp_mode.c_str());
+    m.def("sbsoutmsg", [](py::object fp_path, const std::string& fp_mode, py::object sbsmsg) -> void {
+        rtkbind::FileWrapper _fw_0(fp_path, fp_mode.c_str());
         sbsmsg_t* _sp_1 = rtkbind::extract_struct_ptr<sbsmsg_t>(sbsmsg, "sbsmsg", false, 1);
         sbsoutmsg(_fw_0.get(), _sp_1);
     }, py::arg("fp_path"), py::arg("fp_mode"), py::arg("sbsmsg"));
@@ -6344,7 +6358,7 @@ PYBIND11_MODULE(pyrtklib, m) {
     }, py::arg("stream"));
     m.def("stropen", [](py::object stream, int type, int mode, py::object path) -> int {
         stream_t* _sp_0 = rtkbind::extract_struct_ptr<stream_t>(stream, "stream", false, 1);
-        rtkbind::ConstBuf<char> _cb_3(path, "path", false, 0);
+        rtkbind::NormPath _cb_3(path, "path", false, type == STR_FILE);
         if (_sp_0) rtkbind::clamp_struct_counts(_sp_0);
         return stropen(_sp_0, type, mode, _cb_3.get());
     }, py::arg("stream"), py::arg("type"), py::arg("mode"), py::arg("path"));
@@ -6420,7 +6434,7 @@ PYBIND11_MODULE(pyrtklib, m) {
         strsettimeout(_sp_0, toinact, tirecon);
     }, py::arg("stream"), py::arg("toinact"), py::arg("tirecon"));
     m.def("strsetdir", [](py::object dir) -> void {
-        rtkbind::ConstBuf<char> _cb_0(dir, "dir", false, 0);
+        rtkbind::NormPath _cb_0(dir, "dir", false);
         strsetdir(_cb_0.get());
     }, py::arg("dir"));
     m.def("strsetproxy", [](py::object addr) -> void {
@@ -6498,7 +6512,7 @@ PYBIND11_MODULE(pyrtklib, m) {
         return rtkpos(_sp_0, _sp_1, nobs, _sp_3);
     }, py::arg("rtk"), py::arg("obs"), py::arg("nobs"), py::arg("nav"));
     m.def("rtkopenstat", [](py::object file, int level) -> int {
-        rtkbind::ConstBuf<char> _cb_0(file, "file", false, 0);
+        rtkbind::NormPath _cb_0(file, "file", false);
         return rtkopenstat(_cb_0.get(), level);
     }, py::arg("file"), py::arg("level"));
     m.def("rtkclosestat", []() -> void {
@@ -6663,7 +6677,7 @@ PYBIND11_MODULE(pyrtklib, m) {
     }, py::arg("svr"), py::arg("cmds"));
     m.def("rtksvropenstr", [](py::object svr, int index, int str, py::object path, py::object solopt) -> int {
         rtksvr_t* _sp_0 = rtkbind::extract_struct_ptr<rtksvr_t>(svr, "svr", false, 1);
-        rtkbind::ConstBuf<char> _cb_3(path, "path", false, 0);
+        rtkbind::NormPath _cb_3(path, "path", false, str == STR_FILE);
         solopt_t* _sp_4 = rtkbind::extract_struct_ptr<solopt_t>(solopt, "solopt", true, 1);
         if (_sp_0) rtkbind::clamp_struct_counts(_sp_0);
         return rtksvropenstr(_sp_0, index, str, _cb_3.get(), _sp_4);
@@ -6709,13 +6723,13 @@ PYBIND11_MODULE(pyrtklib, m) {
         return rtksvrmark(_sp_0, _cb_1.get(), _cb_2.get());
     }, py::arg("svr"), py::arg("name"), py::arg("comment"));
     m.def("dl_readurls", [](py::object file, py::object types, int ntype, py::object urls, int nmax) -> int {
-        rtkbind::ConstBuf<char> _cb_0(file, "file", false, 0);
+        rtkbind::NormPath _cb_0(file, "file", false);
         rtkbind::MutCharPtrArray _cp_1(types, "types", false, 0, false, 0);
         url_t* _sp_3 = rtkbind::extract_struct_ptr<url_t>(urls, "urls", false, 1);
         return dl_readurls(_cb_0.get(), _cp_1.get(), ntype, _sp_3, nmax);
     }, py::arg("file"), py::arg("types"), py::arg("ntype"), py::arg("urls"), py::arg("nmax"));
     m.def("dl_readstas", [](py::object file, py::object stas, int nmax) -> int {
-        rtkbind::ConstBuf<char> _cb_0(file, "file", false, 0);
+        rtkbind::NormPath _cb_0(file, "file", false);
         rtkbind::MutCharPtrArray _cp_1(stas, "stas", false, 0, false, 0);
         return dl_readstas(_cb_0.get(), _cp_1.get(), nmax);
     }, py::arg("file"), py::arg("stas"), py::arg("nmax"));
@@ -6730,7 +6744,7 @@ PYBIND11_MODULE(pyrtklib, m) {
         FILE* _fp_15 = fp.is_none() ? nullptr : fp.cast<rtkbind::FileWrapper&>().get();
         return dl_exec(ts, te, ti, seqnos, seqnoe, _sp_5, nurl, _cp_7.get(), nsta, _cb_9.get(), _cb_10.get(), _cb_11.get(), _cb_12.get(), opts, _cb_14.get(), _fp_15);
     }, py::arg("ts"), py::arg("te"), py::arg("ti"), py::arg("seqnos"), py::arg("seqnoe"), py::arg("urls"), py::arg("nurl"), py::arg("stas"), py::arg("nsta"), py::arg("dir"), py::arg("usr"), py::arg("pwd"), py::arg("proxy"), py::arg("opts"), py::arg("msg"), py::arg("fp"));
-    m.def("dl_exec", [](gtime_t ts, gtime_t te, double ti, int seqnos, int seqnoe, py::object urls, int nurl, py::object stas, int nsta, py::object dir, py::object usr, py::object pwd, py::object proxy, int opts, py::object msg, const std::string& fp_path, const std::string& fp_mode) -> int {
+    m.def("dl_exec", [](gtime_t ts, gtime_t te, double ti, int seqnos, int seqnoe, py::object urls, int nurl, py::object stas, int nsta, py::object dir, py::object usr, py::object pwd, py::object proxy, int opts, py::object msg, py::object fp_path, const std::string& fp_mode) -> int {
         url_t* _sp_5 = rtkbind::extract_struct_ptr<url_t>(urls, "urls", false, 1);
         rtkbind::MutCharPtrArray _cp_7(stas, "stas", true, 0, false, 0);
         rtkbind::ConstBuf<char> _cb_9(dir, "dir", true, 0);
@@ -6738,7 +6752,7 @@ PYBIND11_MODULE(pyrtklib, m) {
         rtkbind::ConstBuf<char> _cb_11(pwd, "pwd", true, 0);
         rtkbind::ConstBuf<char> _cb_12(proxy, "proxy", true, 0);
         rtkbind::MutBuf<char> _cb_14(msg, "msg", false, 1);
-        rtkbind::FileWrapper _fw_15(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_15(fp_path, fp_mode.c_str());
         return dl_exec(ts, te, ti, seqnos, seqnoe, _sp_5, nurl, _cp_7.get(), nsta, _cb_9.get(), _cb_10.get(), _cb_11.get(), _cb_12.get(), opts, _cb_14.get(), _fw_15.get());
     }, py::arg("ts"), py::arg("te"), py::arg("ti"), py::arg("seqnos"), py::arg("seqnoe"), py::arg("urls"), py::arg("nurl"), py::arg("stas"), py::arg("nsta"), py::arg("dir"), py::arg("usr"), py::arg("pwd"), py::arg("proxy"), py::arg("opts"), py::arg("msg"), py::arg("fp_path"), py::arg("fp_mode"));
     m.def("dl_test", [](gtime_t ts, gtime_t te, double ti, py::object urls, int nurl, py::object stas, int nsta, py::object dir, int ncol, int datefmt, py::object fp) -> void {
@@ -6748,11 +6762,11 @@ PYBIND11_MODULE(pyrtklib, m) {
         FILE* _fp_10 = fp.is_none() ? nullptr : fp.cast<rtkbind::FileWrapper&>().get();
         dl_test(ts, te, ti, _sp_3, nurl, _cp_5.get(), nsta, _cb_7.get(), ncol, datefmt, _fp_10);
     }, py::arg("ts"), py::arg("te"), py::arg("ti"), py::arg("urls"), py::arg("nurl"), py::arg("stas"), py::arg("nsta"), py::arg("dir"), py::arg("ncol"), py::arg("datefmt"), py::arg("fp"));
-    m.def("dl_test", [](gtime_t ts, gtime_t te, double ti, py::object urls, int nurl, py::object stas, int nsta, py::object dir, int ncol, int datefmt, const std::string& fp_path, const std::string& fp_mode) -> void {
+    m.def("dl_test", [](gtime_t ts, gtime_t te, double ti, py::object urls, int nurl, py::object stas, int nsta, py::object dir, int ncol, int datefmt, py::object fp_path, const std::string& fp_mode) -> void {
         url_t* _sp_3 = rtkbind::extract_struct_ptr<url_t>(urls, "urls", false, 1);
         rtkbind::MutCharPtrArray _cp_5(stas, "stas", true, 0, false, 0);
         rtkbind::ConstBuf<char> _cb_7(dir, "dir", true, 0);
-        rtkbind::FileWrapper _fw_10(fp_path.c_str(), fp_mode.c_str());
+        rtkbind::FileWrapper _fw_10(fp_path, fp_mode.c_str());
         dl_test(ts, te, ti, _sp_3, nurl, _cp_5.get(), nsta, _cb_7.get(), ncol, datefmt, _fw_10.get());
     }, py::arg("ts"), py::arg("te"), py::arg("ti"), py::arg("urls"), py::arg("nurl"), py::arg("stas"), py::arg("nsta"), py::arg("dir"), py::arg("ncol"), py::arg("datefmt"), py::arg("fp_path"), py::arg("fp_mode"));
     m.def("gis_read", [](py::object file, py::object gis, int layer) -> int {

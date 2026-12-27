@@ -124,6 +124,19 @@ WIN_NORM_PATH_PARAMS: Dict[str, Set[str]] = {
     "gis_read": {"file"},
     "expath": {"path"},
     "postpos": {"infile", "outfile"},
+    "convrnx": {"file", "ofile"},
+    "convkml": {"infile", "outfile"},
+    "convgpx": {"infile", "outfile"},
+    "convcsv": {"infile", "outfile"},
+    "createdir": {"path"},
+    "reppath": {"path"},
+    "reppaths": {"path"},
+    "strsetdir": {"dir"},
+    "stropen": {"path"},
+    "rtksvropenstr": {"path"},
+    **{fn: {"file"} for fn in ("read_leaps", "readpos", "readblq", "traceopen",
+                              "opengeoid", "loaddatump", "rtk_uncompress", "readsap",
+                              "rtkopenstat", "getstapos", "dl_readurls", "dl_readstas")},
 }
 
 # Explicit lifecycle functions needing custom borrow/retire-aware wrappers.
@@ -305,6 +318,7 @@ MIN_SIZE_RULES: Dict[Tuple[str, str], str] = {
     ("peph2pos", "dts"): "2",
     ("peph2pos", "var"): "1",
     ("sbssatcorr", "var"): "1",
+    ("convrnx", "ofile"): "9",
     ("postpos", "infile"): "static_cast<std::size_t>(n)",
     **{(fn, "files"): "static_cast<std::size_t>(nfile)"
        for fn in ("readsol", "readsolt", "readsolstat", "readsolstatt")},
@@ -2062,11 +2076,11 @@ def _gen_func_binding(
             # FILE* parameter
             if base == "FILE" and ti.ptr_depth == 1:
                 if file_as_path:
-                    sig_parts.append(f"const std::string& {pname}_path, const std::string& {pname}_mode")
-                    extract_lines.append(f"        rtkbind::FileWrapper _fw_{idx}({pname}_path.c_str(), {pname}_mode.c_str());")
+                    sig_parts.append(f"py::object {pname}_path, const std::string& {pname}_mode")
+                    extract_lines.append(f"        rtkbind::FileWrapper _fw_{idx}({pname}_path, {pname}_mode.c_str());")
                     call_args.append(f"_fw_{idx}.get()")
                     py_args_meta.append(f'py::arg("{pname}_path"), py::arg("{pname}_mode")')
-                    pyi_parts.append(f"{pname}_path: str, {pname}_mode: str")
+                    pyi_parts.append(f"{pname}_path: _Path, {pname}_mode: str")
                 else:
                     if allow_none:
                         sig_parts.append(f"py::object {pname}")
@@ -2086,6 +2100,13 @@ def _gen_func_binding(
             if ti.ptr_depth >= 2 or (ti.ptr_depth == 1 and len(ti.dims) >= 1):
                 null_pad = NULL_PAD_ARRAY_PARAMS.get((fname, raw_pname), 0)
                 if ti.is_char():
+                    if fname in ("expath", "reppaths") and idx == 1:
+                        sig_parts.append(f"py::object {pname}")
+                        extract_lines.append(f"        rtkbind::PathResults results({pname}, nmax);")
+                        call_args.append("results.get()")
+                        pyi_parts.append(f"{pname}: list[str]")
+                        py_args_meta.append(f'py::arg("{pname}")')
+                        continue
                     norm_flag = "true" if raw_pname in WIN_NORM_PATH_PARAMS.get(fname, set()) else "false"
                     sig_parts.append(f"py::object {pname}")
                     if ti.is_const:
@@ -2098,7 +2119,8 @@ def _gen_func_binding(
                             f'        rtkbind::MutCharPtrArray _cp_{idx}({pname}, "{pname}", {allow_none_cpp}, {min_sz_expr}, {norm_flag}, {null_pad});'
                         )
                         call_args.append(f"_cp_{idx}.get()")
-                    pyi_parts.append(f"{pname}: Optional[list[str]]" if allow_none else f"{pname}: list[str]")
+                    items = "Sequence[_Path]" if norm_flag == "true" else "list[str]"
+                    pyi_parts.append(f"{pname}: Optional[{items}]" if allow_none else f"{pname}: {items}")
                 elif base in struct_names:
                     sig_parts.append(f"py::object {pname}")
                     extract_lines.append(
@@ -2153,14 +2175,19 @@ def _gen_func_binding(
                     # Note: RTKLIB 2.4.3 forgot `const` on `postpos(..., char *outfile, ...)`
                     if ti.is_const or (fname == "postpos" and raw_pname == "outfile"):
                         if raw_pname in WIN_NORM_PATH_PARAMS.get(fname, set()):
-                            extract_lines.append(f'        rtkbind::NormPath _cb_{idx}({pname}, "{pname}", {allow_none_cpp});')
+                            # Stream endpoints may be URLs. Normalize file streams only.
+                            normalize = {"stropen": ", type == STR_FILE",
+                                         "rtksvropenstr": ", str == STR_FILE"}.get(fname, "")
+                            if allow_none and raw_pname == "outfile":
+                                extract_lines.append(f'        if ({pname}.is_none()) {pname} = py::str("");')
+                            extract_lines.append(f'        rtkbind::NormPath _cb_{idx}({pname}, "{pname}", {allow_none_cpp}{normalize});')
                             call_args.append(f"_cb_{idx}.get()" if ti.is_const else f"_cb_{idx}.get_mut()")
                         else:
                             extract_lines.append(
                                 f'        rtkbind::ConstBuf<char> _cb_{idx}({pname}, "{pname}", {allow_none_cpp}, {min_sz_expr});'
                             )
                             call_args.append(f"_cb_{idx}.get()")
-                        t_annot = "Union[str, bytes, Arr1Dchar]"
+                        t_annot = "_Path" if raw_pname in WIN_NORM_PATH_PARAMS.get(fname, set()) else "Union[str, bytes, Arr1Dchar]"
                         pyi_parts.append(f"{pname}: Optional[{t_annot}]" if allow_none else f"{pname}: {t_annot}")
                     else:
                         char_min = min_sz_expr if min_sz_expr != "0" else "1"
@@ -2327,7 +2354,23 @@ def _gen_func_binding(
         ret_base = ret_ti.normalized_base()
         call_expr = f"{fname}({', '.join(call_args)})"
         extra_policies: List[str] = []
-        if fname in ("strsvrstart", "rtksvrstart"):
+        if fname in ("expath", "reppaths"):
+            body_lines.append(f"        return results.write_back({call_expr});")
+            ret_cpp = ret_pyi = "int"
+        elif fname in ("reppath", "rtk_uncompress"):
+            call_args[1] = "output"
+            body_lines.append("        char output[MAXSTRPATH] = {};")
+            body_lines.append(f"        int status = {fname}({', '.join(call_args)});")
+            body_lines.append('        if (*output) {')
+            body_lines.append('            rtkbind::check_min_size(_cb_1.size(), std::strlen(output)+1, "output path");')
+            body_lines.append('            std::strcpy(_cb_1.get(), output);')
+            body_lines.append('        }')
+            body_lines.append('        return status;')
+            ret_cpp = ret_pyi = "int"
+        elif fname in ("readrnx", "readrnxt", "readrnxc"):
+            body_lines.append(f'        return _cb_0.read_status({call_expr}, "{fname}");')
+            ret_cpp = ret_pyi = "int"
+        elif fname in ("strsvrstart", "rtksvrstart"):
             body_lines.append(f"        int ok = rtkbind::start_server(_sp_0, std::move(session), [&]() {{ return {call_expr}; }});")
             if fname == "rtksvrstart":
                 body_lines.append("        rtkbind::set_fixed_cstr(_cb_16.get(), _cb_16.size(), error);")
@@ -2636,13 +2679,15 @@ PYBIND11_MODULE({module_name}, m) {{{bias_init}
     pyi_parts: List[str] = [
         "# Auto-generated by gen_rtk.py -- DO NOT EDIT MANUALLY.",
         "from __future__ import annotations",
-        "from typing import Any, Iterator, Optional, Union, overload",
+        "from typing import Any, Iterator, Optional, Sequence, Union, overload",
+        "from os import PathLike",
+        '_Path = Union[str, bytes, PathLike, "Arr1Dchar"]',
         "import numpy as np",
         "",
         "NULL: None",
         "",
         "class FileWrapper:",
-        "    def __init__(self, filename: str, mode: str = 'r') -> None: ...",
+        "    def __init__(self, filename: _Path, mode: str = 'r') -> None: ...",
         "    def cleareof(self) -> None: ...",
         "    def close(self) -> None: ...",
         "    def is_open(self) -> bool: ...",

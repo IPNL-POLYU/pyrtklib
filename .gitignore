@@ -1,0 +1,10 @@
+build/
+dist/
+*.egg-info/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.pyd
+*.so
+test.log
+pyexample_output.txt

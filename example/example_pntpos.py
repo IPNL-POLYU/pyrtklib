@@ -1,6 +1,6 @@
+from pathlib import Path
 from pyrtklib import *
 import numpy as np
-import os
 
 def nextobsf(obs,i):
     n = 0
@@ -63,25 +63,19 @@ def get_obs_pnt(obs,nav,prcopt):
 traceopen('test.log')
 tracelevel(4)
 
-
-
+data_dir = Path(__file__).resolve().parent / "data"
 files = [
-    'data/F9P_211203_061807.obs',
-    "data/BRDC00IGS_R_20213370000_01D_MN.rnx"
+    data_dir / "F9P_211203_061807.obs",
+    data_dir / "BRDC00IGS_R_20213370000_01D_MN.rnx",
 ]
-
-if os.name == 'nt':
-    # if windows, use \\ as path separator
-    files = [file.replace('/', '\\') for file in files]
-
 obs = obs_t()
 nav = nav_t()
 sta = sta_t()
 prcopt = prcopt_default
 solopt = solopt_default
-readrnx(files[0],1,"",obs,nav,sta)
-for i in files[1:]:
-    readrnx(i,1,"",obs,nav,sta)
+for path in files:
+    if readrnx(str(path), 1, "", obs, nav, sta) <= 0:
+        raise OSError(f"Cannot read {path}")
 sortobs(obs)
 uniqnav(nav)
 

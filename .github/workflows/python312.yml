@@ -200,7 +200,7 @@ jobs:
           files: dist/*.whl
 
   pypi-publish:
-    if: ${{ inputs.publish == true }}
+    if: ${{ always() && needs.package-wheels.result == 'success' && inputs.publish == true }}
     runs-on: ubuntu-latest
     needs: package-wheels
     permissions:

@@ -211,7 +211,7 @@ NULLABLE_PARAMS: Dict[str, Set[str]] = {
     "strstat": {"msg"},
     "strstatx": {"msg"},
     "strsum": {"inb", "inr", "outb", "outr"},
-    "strsvrstart": {"logs", "conv", "cmds", "cmds_periodic", "nmeapos"},
+    "strsvrstart": {"cmds_priodic", "logs", "conv", "cmds", "cmds_periodic", "nmeapos"},
     "strsvrstop": {"cmds"},
     "strsvrstat": {"stat", "log_stat", "byte", "bps", "msg"},
     "rtksvrstart": {"cmds", "cmds_periodic", "rcvopts", "nmeapos", "moni"},
@@ -243,6 +243,7 @@ NULL_PAD_ARRAY_PARAMS: Dict[Tuple[str, str], int] = {
     ("strsvrstart", "conv"): 16,
     ("strsvrstart", "cmds"): 16,
     ("strsvrstart", "cmds_periodic"): 16,
+    ("strsvrstart", "cmds_priodic"): 16,
     ("strsvrstop", "cmds"): 16,
 }
 
@@ -1360,7 +1361,7 @@ template <> inline void clamp_struct_counts<raw_t>(raw_t* p) {
     if "strsvr_t" in struct_map:
         lines.append(f"""template <> inline void release_struct_owned<strsvr_t>(strsvr_t* p, py::handle) {{
     if (!p) return;
-    if (p->state != 0 && p->thread != 0) {{
+    if (p->thread != 0) {{
         {strsvr_cmd_t} null_cmds[16] = {{nullptr}};
         if (PyGILState_Check()) {{
             py::gil_scoped_release nogil;
@@ -1377,13 +1378,14 @@ template <> inline void clamp_struct_counts<raw_t>(raw_t* p) {
     if (p->buff) {{ std::free(p->buff); p->buff = nullptr; }}
     if (p->pbuf) {{ std::free(p->pbuf); p->pbuf = nullptr; }}
     for (int i = 0; i < 16; ++i) p->conv[i] = nullptr;
+    rtkbind::forget_server(p);
 }}""")
 
     if "rtksvr_t" in struct_map:
         pcvsr_line = "    rtkbind::release_struct_owned(&p->pcvsr, owner);\n" if "pcvsr" in rtksvr_fields else ""
         lines.append(f"""template <> inline void release_struct_owned<rtksvr_t>(rtksvr_t* p, py::handle owner) {{
     if (!p) return;
-    if (p->state != 0 && p->thread != 0) {{
+    if (p->thread != 0) {{
         {rtksvr_cmd_t} null_cmds[3] = {{nullptr, nullptr, nullptr}};
         if (PyGILState_Check()) {{
             py::gil_scoped_release nogil;
@@ -1411,6 +1413,7 @@ template <> inline void clamp_struct_counts<raw_t>(raw_t* p) {
     }}
 {pcvsr_line}    rtkbind::release_struct_owned(&p->rtk, owner);
     rtkbind::unbind_nonowning_field(p->moni, owner);
+    rtkbind::forget_server(p);
 }}""")
 
     if "gis_t" in struct_map:
@@ -1428,6 +1431,26 @@ template <> inline void clamp_struct_counts<raw_t>(raw_t* p) {
     return "\n".join(lines) + "\n\n"
 
 
+# Buffer slots refer to completed copies published by the C worker.
+SNAPSHOT_FIELDS = {
+    ("strsvr_t", "buff"): ("server_bytes(&o, 0, 1)", "Optional[np.ndarray]"),
+    ("strsvr_t", "pbuf"): ("server_bytes(&o, 3, 1)", "Optional[np.ndarray]"),
+    ("strsvr_t", "conv"): ("server_converters(o)", "tuple[Optional[strconv_t], ...]"),
+    ("rtksvr_t", "buff"): ("server_bytes(&o, 0, 3)", "tuple[Optional[np.ndarray], ...]"),
+    ("rtksvr_t", "pbuf"): ("server_bytes(&o, 3, 3)", "tuple[Optional[np.ndarray], ...]"),
+    ("rtksvr_t", "sbuf"): ("server_bytes(&o, 6, 2)", "tuple[Optional[np.ndarray], ...]"),
+    ("gis_t", "data"): ("gis_layers(o)", "tuple[Optional[gisd_t], ...]"),
+}
+
+# These fields determine bounds or lifetime. Never give out a writable
+# column that could bypass the corresponding property on an element.
+MANAGED_FIELDS = {
+    "rtk_t": {"nx", "na"},
+    "strsvr_t": {"state", "nstr", "npb", "buffsize"},
+    "rtksvr_t": {"state", "nb", "npb", "nsb", "buffsize"},
+}
+
+
 def _gen_carray_column_props(struct: dict, struct_names: Set[str]) -> Tuple[str, List[str]]:
     sname = struct["name"]
     lines: List[str] = []
@@ -1443,7 +1466,12 @@ def _gen_carray_column_props(struct: dict, struct_names: Set[str]) -> Tuple[str,
         if len(ti.dims) <= 2:
             col_pyi.append(f"    @property\n    def {_safe_ident(fname)}(self) -> np.ndarray: ...")
         for py_fname in _py_alias_names(fname):
-            if len(ti.dims) == 0:
+            if fname in MANAGED_FIELDS.get(sname, ()):
+                lines.append(
+                    f'        c.def_property_readonly("{py_fname}", [](py::object self) {{ '
+                    f'return rtkbind::managed_column<{sname}>(self, "{py_fname}", {ti.dims[0] if ti.dims else 0}); }});'
+                )
+            elif len(ti.dims) == 0:
                 lines.append(
                     f'        c.def_property_readonly("{py_fname}", [](py::object self) {{ '
                     f'return rtkbind::make_col_1d<{sname}, {base}>(self, self.cast<const rtkbind::CArray<{sname}>&>(), offsetof({sname}, {fname})); }});'
@@ -1479,12 +1507,47 @@ def _gen_struct_binding(struct: dict, struct_names: Set[str]) -> Tuple[str, List
         f'        .def_property_readonly("ptr", [](py::object self) {{ return self; }})',
     ]
 
+    # Keep dynamic attributes used by ownership anchors, but reject shadow
+    # assignments to C members deliberately omitted from the Python surface.
+    skipped = [f["name"] for f in struct["fields"]
+               if f["type"].is_func_ptr or f["name"] in ("lock", "thread")
+               and sname in ("stream_t", "strsvr_t", "rtksvr_t")
+               or (f["type"].ptr_depth and f["type"].is_void())]
+    if skipped:
+        condition = " || ".join(f'name == "{name}"' for name in skipped)
+        lines.append(
+            f'        .def("__setattr__", [](py::object self, py::str key, py::object val) {{\n'
+            f'            const auto name = key.cast<std::string>();\n'
+            f'            if ({condition}) throw py::attribute_error("{sname} does not expose native field " + name);\n'
+            f'            if (PyObject_GenericSetAttr(self.ptr(), key.ptr(), val.ptr()) < 0) throw py::error_already_set();\n'
+            f'        }})'
+        )
+
     for fld in struct["fields"]:
         fname = fld["name"]
         ti: TypeInfo = fld["type"]
         base = ti.normalized_base()
 
         if ti.is_func_ptr:
+            continue
+
+        if (sname, fname) in SNAPSHOT_FIELDS:
+            expr, annotation = SNAPSHOT_FIELDS[sname, fname]
+            lines.append(f'        .def_property_readonly("{fname}", [](const {sname}& o) {{ return rtkbind::{expr}; }})')
+            pyi_lines.append(f"    @property\n    def {fname}(self) -> {annotation}: ...")
+            continue
+
+        if fname in MANAGED_FIELDS.get(sname, ()):
+            if ti.dims:
+                slot = {"nb": 0, "npb": 3, "nsb": 6}[fname]
+                getter = f'rtkbind::server_counts(&o, {slot}, {ti.dims[0]})'
+            elif fname == "npb":
+                getter = "rtkbind::server_count(&o, 3)"
+            else:
+                getter = f"o.{fname}"
+            annotation = "np.ndarray" if ti.dims else "int"
+            lines.append(f'        .def_property_readonly("{fname}", [](const {sname}& o) {{ return {getter}; }})')
+            pyi_lines.append(f"    @property\n    def {fname}(self) -> {annotation}: ...")
             continue
 
         # 1. Dynamic struct array pointers (15 fields with clamped lazy view + borrow table + BufferLease)
@@ -1865,6 +1928,7 @@ def _gen_custom_free_wrappers(funcs_by_name: Dict[str, dict]) -> Tuple[str, List
             """    m.def("strconvfree", [](py::object conv_obj) {
         strconv_t* conv = rtkbind::extract_struct_ptr<strconv_t>(conv_obj, "conv", true, 1);
         if (!conv) return;
+        if (rtkbind::converter_busy(conv)) throw py::value_error("Stop the stream server before freeing its converter");
         rtkbind::release_struct_owned(conv, conv_obj);
     }, py::arg("conv"));"""
         )
@@ -2211,28 +2275,51 @@ def _gen_func_binding(
                         f'            if (!_ok_opt) throw py::value_error("{fname} requires an opt_t table with non-null names terminated by empty name \'\'");\n'
                         f"        }}"
                     )
-        elif fname == "rtksvrstart":
-            # Keep moni stream alive on svr if passed
-            moni_vars = [py_s for _, base_s, py_s, _ in struct_ptr_vars if base_s == "stream_t"]
-            svr_vars = [py_s for _, base_s, py_s, _ in struct_ptr_vars if base_s == "rtksvr_t"]
-            if moni_vars and svr_vars:
-                post_extract_lines.append(
-                    f'        if (!{moni_vars[0]}.is_none()) {svr_vars[0]}.attr("_keep_moni") = {moni_vars[0]};'
-                )
+        elif fname == "gis_read":
+            scalar_checked_lines.append('        if (layer < 0 || layer >= MAXGISLAYER) throw py::index_error("GIS layer out of range");')
+            post_extract_lines.append('        if (std::strlen(_cb_0.get()) > 1019) throw py::value_error("GIS path too long");')
         elif fname == "strsvrstart":
-            svr_vars = [(idx_s, py_s) for idx_s, base_s, py_s, _ in struct_ptr_vars if base_s == "strsvr_t"]
-            if svr_vars:
-                idx_sv, py_sv = svr_vars[0]
-                for idx_p, p_info in enumerate(params):
-                    rn = p_info["name"] or ""
-                    if rn in ("strs", "paths"):
-                        buf_v = f"_nb_{idx_p}" if rn == "strs" else f"_cp_{idx_p}"
-                        post_extract_lines.append(
-                            f'        if (_sp_{idx_sv} && static_cast<int>({buf_v}.size()) < _sp_{idx_sv}->nstr) '
-                            f'rtkbind::check_min_size({buf_v}.size(), static_cast<std::size_t>(_sp_{idx_sv}->nstr), "{rn}");'
-                        )
-                    elif rn == "conv":
-                        post_extract_lines.append(f'        {py_sv}.attr("_keep_conv") = {_safe_ident(rn)};')
+            post_extract_lines.extend([
+                '        if (rtkbind::server_running(_sp_0)) return 0;',
+                '        if (_sp_0->nstr < 1 || _sp_0->nstr > 16) throw py::value_error("Call strsvrinit first");',
+                '        const auto count = static_cast<size_t>(_sp_0->nstr);',
+                '        rtkbind::check_min_size(_nb_2.size(), count, "strs");',
+                '        rtkbind::check_min_size(_cp_3.size(), count, "paths");',
+                '        rtkbind::check_strings(_cp_3.get(), count, MAXSTRPATH);',
+                '        rtkbind::check_strings(_cp_4.get(), count, MAXSTRPATH);',
+                '        rtkbind::check_strings(_cp_7.get(), count, MAXRCVCMD);',
+                '        auto session = std::make_unique<rtkbind::ServerSession>((std::max)(4096, _nb_1.get()[3]), _spa_5.pins());',
+                '        for (size_t i = 0; i + 1 < count; ++i) {',
+                '            auto c = _spa_5.get()[i];',
+                '            if (c && (!c->rtcm.obs.data || !c->out.obs.data || rtkbind::converter_busy(c)))',
+                '                throw py::value_error("Expected an initialized, unused stream converter");',
+                '            session->converters[i] = c;',
+                '        }',
+                '        std::free(_sp_0->buff); _sp_0->buff = nullptr;',
+                '        std::free(_sp_0->pbuf); _sp_0->pbuf = nullptr;',
+            ])
+        elif fname == "rtksvrstart":
+            post_extract_lines.extend([
+                '        if (rtkbind::server_running(_sp_0)) return 0;',
+                '        if (!_sp_0->nav.eph || !_sp_0->obs[0][0].data) throw py::value_error("Call rtksvrinit first");',
+                '        if (_sp_0->buff[0]) throw py::value_error("Reinitialize after a failed start");',
+                '        buffsize = (std::max)(4096, buffsize);',
+                '        rtkbind::check_strings(_cp_4.get(), 8, MAXSTRPATH);',
+                '        rtkbind::check_strings(_cp_8.get(), 3, MAXRCVCMD);',
+                '        rtkbind::check_strings(_cp_9.get(), 3, (std::min)(sizeof(_sp_0->raw[0].opt), sizeof(_sp_0->rtcm[0].opt)));',
+                '        char empty_option[] = "";',
+                '        for (int i = 0; i < 3; ++i) if (!_cp_9.get()[i]) _cp_9.get()[i] = empty_option;',
+                '        double zero_pos[3] = {};',
+                '        char error[MAXSTRPATH+128] = {};',
+                '        auto session = std::make_unique<rtkbind::ServerSession>(buffsize, moni);',
+                '        rtkbind::release_struct_owned(&_sp_0->rtk, svr);',
+            ])
+            call_args[12] = "(_nb_12.get() ? _nb_12.get() : zero_pos)"
+            call_args[16] = "error"
+        elif fname in ("strsvrstop", "rtksvrstop"):
+            post_extract_lines.append("        if (!rtkbind::server_running(_sp_0)) return;")
+        if fname == "strsvrinit":
+            scalar_checked_lines.append('        if (nout < 0 || nout > 15) throw py::value_error("Expected 0 to 15 output streams");')
 
         body_lines = scalar_checked_lines + extract_lines + post_extract_lines
 
@@ -2240,8 +2327,22 @@ def _gen_func_binding(
         ret_base = ret_ti.normalized_base()
         call_expr = f"{fname}({', '.join(call_args)})"
         extra_policies: List[str] = []
-        if ret_ti.is_void() and ret_ti.ptr_depth == 0:
+        if fname in ("strsvrstart", "rtksvrstart"):
+            body_lines.append(f"        int ok = rtkbind::start_server(_sp_0, std::move(session), [&]() {{ return {call_expr}; }});")
+            if fname == "rtksvrstart":
+                body_lines.append("        rtkbind::set_fixed_cstr(_cb_16.get(), _cb_16.size(), error);")
+                body_lines.append("        if (!ok) _sp_0->moni = nullptr;")
+            body_lines.append("        return ok;")
+            ret_cpp = ret_pyi = "int"
+        elif ret_ti.is_void() and ret_ti.ptr_depth == 0:
             body_lines.append(f"        {call_expr};")
+            if fname in ("strsvrstop", "rtksvrstop"):
+                body_lines.append("        _sp_0->thread = 0;")
+                if fname == "rtksvrstop":
+                    body_lines.append("        _sp_0->moni = nullptr;")
+                else:
+                    body_lines.append("        for (auto& c : _sp_0->conv) c = nullptr;")
+                body_lines.append("        rtkbind::forget_server(_sp_0);")
             ret_cpp = "void"
             ret_pyi = "None"
         elif ret_ti.ptr_depth == 1 and ret_ti.is_char():
@@ -2516,6 +2617,7 @@ extern "C" {
 #include <pybind11/stl.h>
 #include "rtklib.h"
 #include "cbind.h"
+#include "server_fields.h"
 
 namespace py = pybind11;
 {shims_cpp}

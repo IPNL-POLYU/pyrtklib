@@ -3,7 +3,7 @@ try:
 except ImportError:  # legacy layout fallback
     from .Release import pyrtklib as _ext
 
-from ._compat import COMPAT_ARRAY_CLASSES, RtkNDArray, make_zeros_factory
+from ._compat import COMPAT_ARRAY_CLASSES, RtkNDArray, install_pointer_compat, make_zeros_factory
 
 _DYNAMIC_DEFAULTS = {
     "prcopt_default": "_get_prcopt_default",
@@ -23,6 +23,7 @@ for _name, _cls in COMPAT_ARRAY_CLASSES.items():
     globals()[_name] = _cls
     __all__.append(_name)
 
+install_pointer_compat(_ext)
 zeros = make_zeros_factory(_ext)
 __all__.append("zeros")
 __all__.append("RtkNDArray")

@@ -32,6 +32,70 @@ class RtkNDArray(np.ndarray):
         return self.ravel()[:length].copy().view(type(self))
 
 
+class _StateArray(RtkNDArray):
+    """RTKLIB state storage. A single covariance index is a Fortran offset."""
+
+    def __array_finalize__(self, parent):
+        # Slices, transposes, ufunc results and copies follow NumPy indexing.
+        self._linear = False
+
+    def _flat_key(self, key):
+        if not self._linear or self.ndim != 2:
+            return False
+        return isinstance(key, (int, np.integer, slice)) and not isinstance(key, (bool, np.bool_))
+
+    def __getitem__(self, key):
+        if self._flat_key(key):
+            return np.asarray(self).ravel(order="F")[key]
+        return super().__getitem__(key)
+
+    def __setitem__(self, key, value):
+        if self._flat_key(key):
+            np.asarray(self).ravel(order="F")[key] = value
+        else:
+            super().__setitem__(key, value)
+
+    def deepcopy(self, length=None):
+        if length is None:
+            return self.copy()
+        return np.asarray(self).ravel(order="F")[:length].copy().view(RtkNDArray)
+
+
+class _BufferSlots(tuple):
+    """Independent slots, also accepting the old [slot, byte] spelling."""
+
+    def __getitem__(self, key):
+        if isinstance(key, tuple) and len(key) == 2:
+            row = super().__getitem__(key[0])
+            if row is None:
+                raise IndexError("Unallocated server buffer")
+            return row[key[1]]
+        return super().__getitem__(key)
+
+
+def _state_property(native):
+    def get(owner):
+        raw = native.__get__(owner)
+        if raw is None:
+            return None
+        view = raw.view(_StateArray)
+        view._linear = raw.ndim == 2
+        return view
+
+    return property(get, doc=native.__doc__)
+
+
+def install_pointer_compat(ext):
+    if not getattr(ext.rtk_t, "_has_state_views", False):
+        for name in ("P", "Pa", "x", "xa"):
+            setattr(ext.rtk_t, name, _state_property(getattr(ext.rtk_t, name)))
+        for name in ("buff", "sbuf", "pbuf"):
+            native = getattr(ext.rtksvr_t, name)
+            setattr(ext.rtksvr_t, name, property(
+                lambda obj, field=native: _BufferSlots(field.__get__(obj))))
+        ext.rtk_t._has_state_views = True
+
+
 def _make_array_cls(name, dtype):
     class _TypedRtkArray(RtkNDArray):
         _default_dtype = np.dtype(dtype)

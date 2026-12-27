@@ -1199,7 +1199,7 @@ public:
         for (const auto& s : strings_) {
             ptrs_.push_back(s.c_str());
         }
-        ptrs_.push_back(nullptr);
+        ptrs_.resize((std::max)(ptrs_.size() + 1, null_pad_if_none), nullptr);
     }
     const char** get() { return ptrs_.empty() ? nullptr : ptrs_.data(); }
     std::size_t size() const { return strings_.size(); }
@@ -1240,7 +1240,7 @@ public:
         for (auto& b : buffers_) {
             ptrs_.push_back(b.data());
         }
-        ptrs_.push_back(nullptr);
+        ptrs_.resize((std::max)(ptrs_.size() + 1, null_pad_if_none), nullptr);
     }
     char** get() { return ptrs_.empty() ? nullptr : ptrs_.data(); }
     std::size_t size() const { return buffers_.size(); }
@@ -1633,6 +1633,7 @@ public:
             return;
         }
         if (py::isinstance<CArray<T>>(obj)) {
+            pins_ = py::reinterpret_borrow<py::object>(obj);
             auto& arr = obj.cast<CArray<T>&>();
             auto [p, n] = arr.ptr_and_len();
             if (min_elems > 0) check_min_size(n, min_elems, arg_name);
@@ -1642,7 +1643,8 @@ public:
             return;
         }
         if (PySequence_Check(obj.ptr()) && !PyUnicode_Check(obj.ptr()) && !PyBytes_Check(obj.ptr())) {
-            py::sequence seq = py::reinterpret_borrow<py::sequence>(obj);
+            py::tuple seq(py::reinterpret_borrow<py::object>(obj));
+            pins_ = seq;
             if (min_elems > 0) check_min_size(static_cast<std::size_t>(seq.size()), min_elems, arg_name);
             std::size_t pad = (std::max)(static_cast<std::size_t>(seq.size()), null_pad_if_none);
             ptrs_.assign(pad, nullptr);
@@ -1671,6 +1673,9 @@ public:
 
 private:
     std::vector<T*> ptrs_;
+    py::object pins_;
+public:
+    py::object pins() const { return pins_ ? pins_ : py::none(); }
 };
 
 // Extract shared_ptr backing owner for a borrowed field directly from BorrowInfo.

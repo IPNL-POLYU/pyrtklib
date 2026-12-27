@@ -150,6 +150,16 @@ def test_all_structs_and_strided_columns_roundtrip():
             assert isinstance(col, np.ndarray) and col.shape[0] == 3
             checked_cols += 1
 
+            protected = {
+                "rtk_t": {"nx", "na"},
+                "strsvr_t": {"state", "nstr", "npb", "buffsize"},
+                "rtksvr_t": {"state", "nb", "npb", "nsb", "buffsize"},
+            }
+            if attr in protected.get(sname, ()):
+                assert not col.flags.writeable
+                with pytest.raises(ValueError):
+                    col[0] = 77
+                continue
             # Write distinct sentinel at element index 1 and verify element attribute matches
             if col.ndim == 1:
                 val = 77 if np.issubdtype(col.dtype, np.integer) else 19.25

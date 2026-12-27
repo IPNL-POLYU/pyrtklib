@@ -1,3 +1,4 @@
+include pyrtklib/server_fields.h pyrtklib/server_fields.cmake
 include LICENSE readme.md gen_rtk.py
 include pyrtklib/CMakeLists.txt pyrtklib/cbind.h pyrtklib/rtk_sources.txt pyrtklib/pyrtklib.cpp
 include pyrtklib/pyrtklib.pyi pyrtklib/__init__.pyi pyrtklib/py.typed

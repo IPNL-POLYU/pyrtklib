@@ -233,6 +233,13 @@ layout conversion. Flat buffers retain RTKLIB's column-major convention.
 Use a nonempty epoch of at most `MAXOBS` observations per receiver and
 supply required outputs, including `lsq`'s covariance matrix.
 
+`rtk.P` and `rtk.Pa` are Fortran-order 2D covariance views (`rtk.P[i, j]`,
+`rtk.P[i, :]`, or `np.asarray(rtk.P)`); single-integer/1D slice indexing
+(`rtk.P[k]`) and `.ptr` are retained for legacy flat column-major access.
+Running stream and RTK servers expose thread-safe read-only byte/config
+snapshots (`strsvr.buff`, `strsvr.pbuf`, `strsvr.conv`, `rtksvr.buff`,
+`rtksvr.pbuf`, `rtksvr.sbuf`), and `gis.data` returns detached layer lists.
+
 ### Build from source
 
 Use Python 3.8 or newer, CMake 3.15 or newer, and C99 and C++17 compilers.

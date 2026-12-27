@@ -4,6 +4,7 @@
 #include <pybind11/stl.h>
 #include "rtklib.h"
 #include "cbind.h"
+#include "server_fields.h"
 
 namespace py = pybind11;
 
@@ -379,7 +380,7 @@ template <> inline void release_struct_owned<strconv_t>(strconv_t* p, py::handle
 }
 template <> inline void release_struct_owned<strsvr_t>(strsvr_t* p, py::handle) {
     if (!p) return;
-    if (p->state != 0 && p->thread != 0) {
+    if (p->thread != 0) {
         char* null_cmds[16] = {nullptr};
         if (PyGILState_Check()) {
             py::gil_scoped_release nogil;
@@ -396,10 +397,11 @@ template <> inline void release_struct_owned<strsvr_t>(strsvr_t* p, py::handle) 
     if (p->buff) { std::free(p->buff); p->buff = nullptr; }
     if (p->pbuf) { std::free(p->pbuf); p->pbuf = nullptr; }
     for (int i = 0; i < 16; ++i) p->conv[i] = nullptr;
+    rtkbind::forget_server(p);
 }
 template <> inline void release_struct_owned<rtksvr_t>(rtksvr_t* p, py::handle owner) {
     if (!p) return;
-    if (p->state != 0 && p->thread != 0) {
+    if (p->thread != 0) {
         char* null_cmds[3] = {nullptr, nullptr, nullptr};
         if (PyGILState_Check()) {
             py::gil_scoped_release nogil;
@@ -427,6 +429,7 @@ template <> inline void release_struct_owned<rtksvr_t>(rtksvr_t* p, py::handle o
     }
     rtkbind::release_struct_owned(&p->rtk, owner);
     rtkbind::unbind_nonowning_field(p->moni, owner);
+    rtkbind::forget_server(p);
 }
 template <> inline void release_struct_owned<gis_t>(gis_t* p, py::handle) {
     if (!p) return;
@@ -2694,6 +2697,11 @@ PYBIND11_MODULE(pyrtklib, m) {
         .def("copy", [](const opt_t& o) { return rtkbind::copy_struct_unique<opt_t>(o); })
         .def_static("array", [](py::ssize_t n) { return rtkbind::CArray<opt_t>(n); }, py::arg("length"))
         .def_property_readonly("ptr", [](py::object self) { return self; })
+        .def("__setattr__", [](py::object self, py::str key, py::object val) {
+            const auto name = key.cast<std::string>();
+            if (name == "var") throw py::attribute_error("opt_t does not expose native field " + name);
+            if (PyObject_GenericSetAttr(self.ptr(), key.ptr(), val.ptr()) < 0) throw py::error_already_set();
+        })
         .def_property_readonly("name", [](const opt_t& o) -> py::object {
             return o.name ? py::object(py::str(o.name)) : py::none();
         })
@@ -3383,8 +3391,8 @@ PYBIND11_MODULE(pyrtklib, m) {
             [](rtk_t& o, py::handle val) {
                 rtkbind::copy_into_fixed_numeric<double>(o.rb, static_cast<std::size_t>(6), val);
             })
-        .def_readwrite("nx", &rtk_t::nx)
-        .def_readwrite("na", &rtk_t::na)
+        .def_property_readonly("nx", [](const rtk_t& o) { return o.nx; })
+        .def_property_readonly("na", [](const rtk_t& o) { return o.na; })
         .def_readwrite("tt", &rtk_t::tt)
         .def_property_readonly("x", [](py::object self) {
             auto& o = self.cast<rtk_t&>();
@@ -3436,6 +3444,11 @@ PYBIND11_MODULE(pyrtklib, m) {
         .def("copy", [](const raw_t& o) { return rtkbind::copy_struct_unique<raw_t>(o); })
         .def_static("array", [](py::ssize_t n) { return rtkbind::CArray<raw_t>(n); }, py::arg("length"))
         .def_property_readonly("ptr", [](py::object self) { return self; })
+        .def("__setattr__", [](py::object self, py::str key, py::object val) {
+            const auto name = key.cast<std::string>();
+            if (name == "rcv_data") throw py::attribute_error("raw_t does not expose native field " + name);
+            if (PyObject_GenericSetAttr(self.ptr(), key.ptr(), val.ptr()) < 0) throw py::error_already_set();
+        })
         .def_property("time",
             py::cpp_function([](py::object self) {
                 auto& o = self.cast<raw_t&>();
@@ -3606,6 +3619,11 @@ PYBIND11_MODULE(pyrtklib, m) {
         .def("copy", [](const stream_t& o) { return rtkbind::copy_struct_unique<stream_t>(o); })
         .def_static("array", [](py::ssize_t n) { return rtkbind::CArray<stream_t>(n); }, py::arg("length"))
         .def_property_readonly("ptr", [](py::object self) { return self; })
+        .def("__setattr__", [](py::object self, py::str key, py::object val) {
+            const auto name = key.cast<std::string>();
+            if (name == "lock" || name == "port") throw py::attribute_error("stream_t does not expose native field " + name);
+            if (PyObject_GenericSetAttr(self.ptr(), key.ptr(), val.ptr()) < 0) throw py::error_already_set();
+        })
         .def_readwrite("type", &stream_t::type)
         .def_readwrite("mode", &stream_t::mode)
         .def_readwrite("state", &stream_t::state)
@@ -3709,13 +3727,18 @@ PYBIND11_MODULE(pyrtklib, m) {
         .def("copy", [](const strsvr_t& o) { return rtkbind::copy_struct_unique<strsvr_t>(o); })
         .def_static("array", [](py::ssize_t n) { return rtkbind::CArray<strsvr_t>(n); }, py::arg("length"))
         .def_property_readonly("ptr", [](py::object self) { return self; })
-        .def_readwrite("state", &strsvr_t::state)
+        .def("__setattr__", [](py::object self, py::str key, py::object val) {
+            const auto name = key.cast<std::string>();
+            if (name == "thread" || name == "lock") throw py::attribute_error("strsvr_t does not expose native field " + name);
+            if (PyObject_GenericSetAttr(self.ptr(), key.ptr(), val.ptr()) < 0) throw py::error_already_set();
+        })
+        .def_property_readonly("state", [](const strsvr_t& o) { return o.state; })
         .def_readwrite("cycle", &strsvr_t::cycle)
-        .def_readwrite("buffsize", &strsvr_t::buffsize)
+        .def_property_readonly("buffsize", [](const strsvr_t& o) { return o.buffsize; })
         .def_readwrite("nmeacycle", &strsvr_t::nmeacycle)
         .def_readwrite("relayback", &strsvr_t::relayback)
-        .def_readwrite("nstr", &strsvr_t::nstr)
-        .def_readwrite("npb", &strsvr_t::npb)
+        .def_property_readonly("nstr", [](const strsvr_t& o) { return o.nstr; })
+        .def_property_readonly("npb", [](const strsvr_t& o) { return rtkbind::server_count(&o, 3); })
         .def_property_readonly("cmds_periodic", py::cpp_function([](strsvr_t& o) {
             return rtkbind::CharMatrixView(&o.cmds_periodic[0][0], 16, 4096);
         }, py::keep_alive<0, 1>()))
@@ -3728,6 +3751,8 @@ PYBIND11_MODULE(pyrtklib, m) {
             [](strsvr_t& o, py::handle val) {
                 rtkbind::copy_into_fixed_numeric<double>(o.nmeapos, static_cast<std::size_t>(3), val);
             })
+        .def_property_readonly("buff", [](const strsvr_t& o) { return rtkbind::server_bytes(&o, 0, 1); })
+        .def_property_readonly("pbuf", [](const strsvr_t& o) { return rtkbind::server_bytes(&o, 3, 1); })
         .def_readwrite("tick", &strsvr_t::tick)
         .def_property_readonly("stream", py::cpp_function([](py::object self) {
             auto& o = self.cast<strsvr_t&>();
@@ -3740,14 +3765,20 @@ PYBIND11_MODULE(pyrtklib, m) {
             py::object _v = py::cast(rtkbind::CArray<stream_t>::from_raw(o.strlog, static_cast<std::size_t>(16)));
             rtkbind::attach_root_owner(_v, self);
             return _v;
-        }, py::keep_alive<0, 1>()));
+        }, py::keep_alive<0, 1>()))
+        .def_property_readonly("conv", [](const strsvr_t& o) { return rtkbind::server_converters(o); });
 
     py::class_<rtksvr_t, std::unique_ptr<rtksvr_t, rtkbind::StructDeleter<rtksvr_t>>>(m, "rtksvr_t", py::dynamic_attr(), py::module_local())
         .def(py::init([]() { return std::unique_ptr<rtksvr_t, rtkbind::StructDeleter<rtksvr_t>>(new rtksvr_t{}); }))
         .def("copy", [](const rtksvr_t& o) { return rtkbind::copy_struct_unique<rtksvr_t>(o); })
         .def_static("array", [](py::ssize_t n) { return rtkbind::CArray<rtksvr_t>(n); }, py::arg("length"))
         .def_property_readonly("ptr", [](py::object self) { return self; })
-        .def_readwrite("state", &rtksvr_t::state)
+        .def("__setattr__", [](py::object self, py::str key, py::object val) {
+            const auto name = key.cast<std::string>();
+            if (name == "thread" || name == "lock") throw py::attribute_error("rtksvr_t does not expose native field " + name);
+            if (PyObject_GenericSetAttr(self.ptr(), key.ptr(), val.ptr()) < 0) throw py::error_already_set();
+        })
+        .def_property_readonly("state", [](const rtksvr_t& o) { return o.state; })
         .def_readwrite("cycle", &rtksvr_t::cycle)
         .def_readwrite("nmeacycle", &rtksvr_t::nmeacycle)
         .def_readwrite("nmeareq", &rtksvr_t::nmeareq)
@@ -3760,7 +3791,7 @@ PYBIND11_MODULE(pyrtklib, m) {
             [](rtksvr_t& o, py::handle val) {
                 rtkbind::copy_into_fixed_numeric<double>(o.nmeapos, static_cast<std::size_t>(3), val);
             })
-        .def_readwrite("buffsize", &rtksvr_t::buffsize)
+        .def_property_readonly("buffsize", [](const rtksvr_t& o) { return o.buffsize; })
         .def_property("format",
             [](py::object self) {
                 auto& o = self.cast<rtksvr_t&>();
@@ -3790,33 +3821,12 @@ PYBIND11_MODULE(pyrtklib, m) {
                 auto& o = self.cast<rtksvr_t&>();
                 rtkbind::assign_struct(o.rtk, v, self);
             }))
-        .def_property("nb",
-            [](py::object self) {
-                auto& o = self.cast<rtksvr_t&>();
-                py::object _root = rtkbind::root_owner_of(self);
-                return rtkbind::make_array_c<int>({static_cast<py::ssize_t>(3)}, o.nb, _root.is_none() ? py::handle(self) : py::handle(_root));
-            },
-            [](rtksvr_t& o, py::handle val) {
-                rtkbind::copy_into_fixed_numeric<int>(o.nb, static_cast<std::size_t>(3), val);
-            })
-        .def_property("nsb",
-            [](py::object self) {
-                auto& o = self.cast<rtksvr_t&>();
-                py::object _root = rtkbind::root_owner_of(self);
-                return rtkbind::make_array_c<int>({static_cast<py::ssize_t>(2)}, o.nsb, _root.is_none() ? py::handle(self) : py::handle(_root));
-            },
-            [](rtksvr_t& o, py::handle val) {
-                rtkbind::copy_into_fixed_numeric<int>(o.nsb, static_cast<std::size_t>(2), val);
-            })
-        .def_property("npb",
-            [](py::object self) {
-                auto& o = self.cast<rtksvr_t&>();
-                py::object _root = rtkbind::root_owner_of(self);
-                return rtkbind::make_array_c<int>({static_cast<py::ssize_t>(3)}, o.npb, _root.is_none() ? py::handle(self) : py::handle(_root));
-            },
-            [](rtksvr_t& o, py::handle val) {
-                rtkbind::copy_into_fixed_numeric<int>(o.npb, static_cast<std::size_t>(3), val);
-            })
+        .def_property_readonly("nb", [](const rtksvr_t& o) { return rtkbind::server_counts(&o, 0, 3); })
+        .def_property_readonly("nsb", [](const rtksvr_t& o) { return rtkbind::server_counts(&o, 6, 2); })
+        .def_property_readonly("npb", [](const rtksvr_t& o) { return rtkbind::server_counts(&o, 3, 3); })
+        .def_property_readonly("buff", [](const rtksvr_t& o) { return rtkbind::server_bytes(&o, 0, 3); })
+        .def_property_readonly("sbuf", [](const rtksvr_t& o) { return rtkbind::server_bytes(&o, 6, 2); })
+        .def_property_readonly("pbuf", [](const rtksvr_t& o) { return rtkbind::server_bytes(&o, 3, 3); })
         .def_property_readonly("solbuf", py::cpp_function([](py::object self) {
             auto& o = self.cast<rtksvr_t&>();
             py::object _v = py::cast(rtkbind::CArray<sol_t>::from_raw(o.solbuf, static_cast<std::size_t>(256)));
@@ -3978,6 +3988,11 @@ PYBIND11_MODULE(pyrtklib, m) {
         .def("copy", [](const gisd_t& o) { return rtkbind::copy_struct_unique<gisd_t>(o); })
         .def_static("array", [](py::ssize_t n) { return rtkbind::CArray<gisd_t>(n); }, py::arg("length"))
         .def_property_readonly("ptr", [](py::object self) { return self; })
+        .def("__setattr__", [](py::object self, py::str key, py::object val) {
+            const auto name = key.cast<std::string>();
+            if (name == "data") throw py::attribute_error("gisd_t does not expose native field " + name);
+            if (PyObject_GenericSetAttr(self.ptr(), key.ptr(), val.ptr()) < 0) throw py::error_already_set();
+        })
         .def_readwrite("type", &gisd_t::type)
         .def_property("next",
             py::cpp_function([](gisd_t& o) -> gisd_t* { return o.next; }, py::return_value_policy::reference_internal, py::keep_alive<0, 1>()),
@@ -4012,6 +4027,7 @@ PYBIND11_MODULE(pyrtklib, m) {
             [](gis_t& o, py::handle val) {
                 rtkbind::copy_into_fixed_numeric<int>(o.flag, static_cast<std::size_t>(32), val);
             })
+        .def_property_readonly("data", [](const gis_t& o) { return rtkbind::gis_layers(o); })
         .def_property("bound",
             [](py::object self) {
                 auto& o = self.cast<gis_t&>();
@@ -4486,8 +4502,8 @@ PYBIND11_MODULE(pyrtklib, m) {
     });
     rtkbind::bind_carray<rtk_t>(m, "rtk_t", [](auto& c) {
         c.def_property_readonly("rb", [](py::object self) { return rtkbind::make_col_2d<rtk_t, double>(self, self.cast<const rtkbind::CArray<rtk_t>&>(), offsetof(rtk_t, rb), 6); });
-        c.def_property_readonly("nx", [](py::object self) { return rtkbind::make_col_1d<rtk_t, int>(self, self.cast<const rtkbind::CArray<rtk_t>&>(), offsetof(rtk_t, nx)); });
-        c.def_property_readonly("na", [](py::object self) { return rtkbind::make_col_1d<rtk_t, int>(self, self.cast<const rtkbind::CArray<rtk_t>&>(), offsetof(rtk_t, na)); });
+        c.def_property_readonly("nx", [](py::object self) { return rtkbind::managed_column<rtk_t>(self, "nx", 0); });
+        c.def_property_readonly("na", [](py::object self) { return rtkbind::managed_column<rtk_t>(self, "na", 0); });
         c.def_property_readonly("tt", [](py::object self) { return rtkbind::make_col_1d<rtk_t, double>(self, self.cast<const rtkbind::CArray<rtk_t>&>(), offsetof(rtk_t, tt)); });
         c.def_property_readonly("nfix", [](py::object self) { return rtkbind::make_col_1d<rtk_t, int>(self, self.cast<const rtkbind::CArray<rtk_t>&>(), offsetof(rtk_t, nfix)); });
         c.def_property_readonly("neb", [](py::object self) { return rtkbind::make_col_1d<rtk_t, int>(self, self.cast<const rtkbind::CArray<rtk_t>&>(), offsetof(rtk_t, neb)); });
@@ -4538,30 +4554,30 @@ PYBIND11_MODULE(pyrtklib, m) {
         c.def_property_readonly("stasel", [](py::object self) { return rtkbind::make_col_1d<strconv_t, int>(self, self.cast<const rtkbind::CArray<strconv_t>&>(), offsetof(strconv_t, stasel)); });
     });
     rtkbind::bind_carray<strsvr_t>(m, "strsvr_t", [](auto& c) {
-        c.def_property_readonly("state", [](py::object self) { return rtkbind::make_col_1d<strsvr_t, int>(self, self.cast<const rtkbind::CArray<strsvr_t>&>(), offsetof(strsvr_t, state)); });
+        c.def_property_readonly("state", [](py::object self) { return rtkbind::managed_column<strsvr_t>(self, "state", 0); });
         c.def_property_readonly("cycle", [](py::object self) { return rtkbind::make_col_1d<strsvr_t, int>(self, self.cast<const rtkbind::CArray<strsvr_t>&>(), offsetof(strsvr_t, cycle)); });
-        c.def_property_readonly("buffsize", [](py::object self) { return rtkbind::make_col_1d<strsvr_t, int>(self, self.cast<const rtkbind::CArray<strsvr_t>&>(), offsetof(strsvr_t, buffsize)); });
+        c.def_property_readonly("buffsize", [](py::object self) { return rtkbind::managed_column<strsvr_t>(self, "buffsize", 0); });
         c.def_property_readonly("nmeacycle", [](py::object self) { return rtkbind::make_col_1d<strsvr_t, int>(self, self.cast<const rtkbind::CArray<strsvr_t>&>(), offsetof(strsvr_t, nmeacycle)); });
         c.def_property_readonly("relayback", [](py::object self) { return rtkbind::make_col_1d<strsvr_t, int>(self, self.cast<const rtkbind::CArray<strsvr_t>&>(), offsetof(strsvr_t, relayback)); });
-        c.def_property_readonly("nstr", [](py::object self) { return rtkbind::make_col_1d<strsvr_t, int>(self, self.cast<const rtkbind::CArray<strsvr_t>&>(), offsetof(strsvr_t, nstr)); });
-        c.def_property_readonly("npb", [](py::object self) { return rtkbind::make_col_1d<strsvr_t, int>(self, self.cast<const rtkbind::CArray<strsvr_t>&>(), offsetof(strsvr_t, npb)); });
+        c.def_property_readonly("nstr", [](py::object self) { return rtkbind::managed_column<strsvr_t>(self, "nstr", 0); });
+        c.def_property_readonly("npb", [](py::object self) { return rtkbind::managed_column<strsvr_t>(self, "npb", 0); });
         c.def_property_readonly("nmeapos", [](py::object self) { return rtkbind::make_col_2d<strsvr_t, double>(self, self.cast<const rtkbind::CArray<strsvr_t>&>(), offsetof(strsvr_t, nmeapos), 3); });
         c.def_property_readonly("tick", [](py::object self) { return rtkbind::make_col_1d<strsvr_t, uint32_t>(self, self.cast<const rtkbind::CArray<strsvr_t>&>(), offsetof(strsvr_t, tick)); });
     });
     rtkbind::bind_carray<rtksvr_t>(m, "rtksvr_t", [](auto& c) {
-        c.def_property_readonly("state", [](py::object self) { return rtkbind::make_col_1d<rtksvr_t, int>(self, self.cast<const rtkbind::CArray<rtksvr_t>&>(), offsetof(rtksvr_t, state)); });
+        c.def_property_readonly("state", [](py::object self) { return rtkbind::managed_column<rtksvr_t>(self, "state", 0); });
         c.def_property_readonly("cycle", [](py::object self) { return rtkbind::make_col_1d<rtksvr_t, int>(self, self.cast<const rtkbind::CArray<rtksvr_t>&>(), offsetof(rtksvr_t, cycle)); });
         c.def_property_readonly("nmeacycle", [](py::object self) { return rtkbind::make_col_1d<rtksvr_t, int>(self, self.cast<const rtkbind::CArray<rtksvr_t>&>(), offsetof(rtksvr_t, nmeacycle)); });
         c.def_property_readonly("nmeareq", [](py::object self) { return rtkbind::make_col_1d<rtksvr_t, int>(self, self.cast<const rtkbind::CArray<rtksvr_t>&>(), offsetof(rtksvr_t, nmeareq)); });
         c.def_property_readonly("nmeapos", [](py::object self) { return rtkbind::make_col_2d<rtksvr_t, double>(self, self.cast<const rtkbind::CArray<rtksvr_t>&>(), offsetof(rtksvr_t, nmeapos), 3); });
-        c.def_property_readonly("buffsize", [](py::object self) { return rtkbind::make_col_1d<rtksvr_t, int>(self, self.cast<const rtkbind::CArray<rtksvr_t>&>(), offsetof(rtksvr_t, buffsize)); });
+        c.def_property_readonly("buffsize", [](py::object self) { return rtkbind::managed_column<rtksvr_t>(self, "buffsize", 0); });
         c.def_property_readonly("format", [](py::object self) { return rtkbind::make_col_2d<rtksvr_t, int>(self, self.cast<const rtkbind::CArray<rtksvr_t>&>(), offsetof(rtksvr_t, format), 3); });
         c.def_property_readonly("navsel", [](py::object self) { return rtkbind::make_col_1d<rtksvr_t, int>(self, self.cast<const rtkbind::CArray<rtksvr_t>&>(), offsetof(rtksvr_t, navsel)); });
         c.def_property_readonly("nsbs", [](py::object self) { return rtkbind::make_col_1d<rtksvr_t, int>(self, self.cast<const rtkbind::CArray<rtksvr_t>&>(), offsetof(rtksvr_t, nsbs)); });
         c.def_property_readonly("nsol", [](py::object self) { return rtkbind::make_col_1d<rtksvr_t, int>(self, self.cast<const rtkbind::CArray<rtksvr_t>&>(), offsetof(rtksvr_t, nsol)); });
-        c.def_property_readonly("nb", [](py::object self) { return rtkbind::make_col_2d<rtksvr_t, int>(self, self.cast<const rtkbind::CArray<rtksvr_t>&>(), offsetof(rtksvr_t, nb), 3); });
-        c.def_property_readonly("nsb", [](py::object self) { return rtkbind::make_col_2d<rtksvr_t, int>(self, self.cast<const rtkbind::CArray<rtksvr_t>&>(), offsetof(rtksvr_t, nsb), 2); });
-        c.def_property_readonly("npb", [](py::object self) { return rtkbind::make_col_2d<rtksvr_t, int>(self, self.cast<const rtkbind::CArray<rtksvr_t>&>(), offsetof(rtksvr_t, npb), 3); });
+        c.def_property_readonly("nb", [](py::object self) { return rtkbind::managed_column<rtksvr_t>(self, "nb", 3); });
+        c.def_property_readonly("nsb", [](py::object self) { return rtkbind::managed_column<rtksvr_t>(self, "nsb", 2); });
+        c.def_property_readonly("npb", [](py::object self) { return rtkbind::managed_column<rtksvr_t>(self, "npb", 3); });
         c.def_property_readonly("nmsg", [](py::object self) { return rtkbind::make_col_3d<rtksvr_t, uint32_t>(self, self.cast<const rtkbind::CArray<rtksvr_t>&>(), offsetof(rtksvr_t, nmsg), 3, 10); });
         c.def_property_readonly("tick", [](py::object self) { return rtkbind::make_col_1d<rtksvr_t, uint32_t>(self, self.cast<const rtkbind::CArray<rtksvr_t>&>(), offsetof(rtksvr_t, tick)); });
         c.def_property_readonly("cputime", [](py::object self) { return rtkbind::make_col_1d<rtksvr_t, int>(self, self.cast<const rtkbind::CArray<rtksvr_t>&>(), offsetof(rtksvr_t, cputime)); });
@@ -4700,6 +4716,7 @@ PYBIND11_MODULE(pyrtklib, m) {
     m.def("strconvfree", [](py::object conv_obj) {
         strconv_t* conv = rtkbind::extract_struct_ptr<strconv_t>(conv_obj, "conv", true, 1);
         if (!conv) return;
+        if (rtkbind::converter_busy(conv)) throw py::value_error("Stop the stream server before freeing its converter");
         rtkbind::release_struct_owned(conv, conv_obj);
     }, py::arg("conv"));
 
@@ -6540,6 +6557,7 @@ PYBIND11_MODULE(pyrtklib, m) {
         return postpos(ts, te, ti, tu, _sp_4, _sp_5, _sp_6, _cp_7.get(), n, _cb_9.get_mut(), _cb_10.get(), _cb_11.get());
     }, py::arg("ts"), py::arg("te"), py::arg("ti"), py::arg("tu"), py::arg("popt"), py::arg("sopt"), py::arg("fopt"), py::arg("infile"), py::arg("n"), py::arg("outfile"), py::arg("rov"), py::arg("base"));
     m.def("strsvrinit", [](py::object svr, int nout) -> void {
+        if (nout < 0 || nout > 15) throw py::value_error("Expected 0 to 15 output streams");
         strsvr_t* _sp_0 = rtkbind::extract_struct_ptr<strsvr_t>(svr, "svr", false, 1);
         if (_sp_0) rtkbind::release_struct_owned(_sp_0, svr);
         strsvrinit(_sp_0, nout);
@@ -6552,19 +6570,38 @@ PYBIND11_MODULE(pyrtklib, m) {
         rtkbind::MutCharPtrArray _cp_4(logs, "logs", true, 0, false, 16);
         rtkbind::StructPtrArray<strconv_t> _spa_5(conv, "conv", true, 0, 16);
         rtkbind::MutCharPtrArray _cp_6(cmds, "cmds", true, 0, false, 16);
-        rtkbind::MutCharPtrArray _cp_7(cmds_priodic, "cmds_priodic", false, 0, false, 0);
+        rtkbind::MutCharPtrArray _cp_7(cmds_priodic, "cmds_priodic", true, 0, false, 16);
         rtkbind::ConstBuf<double> _nb_8(nmeapos, "nmeapos", true, 3);
         if (_sp_0) rtkbind::clamp_struct_counts(_sp_0);
-        if (_sp_0 && static_cast<int>(_nb_2.size()) < _sp_0->nstr) rtkbind::check_min_size(_nb_2.size(), static_cast<std::size_t>(_sp_0->nstr), "strs");
-        if (_sp_0 && static_cast<int>(_cp_3.size()) < _sp_0->nstr) rtkbind::check_min_size(_cp_3.size(), static_cast<std::size_t>(_sp_0->nstr), "paths");
-        svr.attr("_keep_conv") = conv;
-        return strsvrstart(_sp_0, _nb_1.get(), _nb_2.get(), _cp_3.get(), _cp_4.get(), _spa_5.get(), _cp_6.get(), _cp_7.get(), _nb_8.get());
+        if (rtkbind::server_running(_sp_0)) return 0;
+        if (_sp_0->nstr < 1 || _sp_0->nstr > 16) throw py::value_error("Call strsvrinit first");
+        const auto count = static_cast<size_t>(_sp_0->nstr);
+        rtkbind::check_min_size(_nb_2.size(), count, "strs");
+        rtkbind::check_min_size(_cp_3.size(), count, "paths");
+        rtkbind::check_strings(_cp_3.get(), count, MAXSTRPATH);
+        rtkbind::check_strings(_cp_4.get(), count, MAXSTRPATH);
+        rtkbind::check_strings(_cp_7.get(), count, MAXRCVCMD);
+        auto session = std::make_unique<rtkbind::ServerSession>((std::max)(4096, _nb_1.get()[3]), _spa_5.pins());
+        for (size_t i = 0; i + 1 < count; ++i) {
+            auto c = _spa_5.get()[i];
+            if (c && (!c->rtcm.obs.data || !c->out.obs.data || rtkbind::converter_busy(c)))
+                throw py::value_error("Expected an initialized, unused stream converter");
+            session->converters[i] = c;
+        }
+        std::free(_sp_0->buff); _sp_0->buff = nullptr;
+        std::free(_sp_0->pbuf); _sp_0->pbuf = nullptr;
+        int ok = rtkbind::start_server(_sp_0, std::move(session), [&]() { return strsvrstart(_sp_0, _nb_1.get(), _nb_2.get(), _cp_3.get(), _cp_4.get(), _spa_5.get(), _cp_6.get(), _cp_7.get(), _nb_8.get()); });
+        return ok;
     }, py::arg("svr"), py::arg("opts"), py::arg("strs"), py::arg("paths"), py::arg("logs"), py::arg("conv"), py::arg("cmds"), py::arg("cmds_priodic"), py::arg("nmeapos"));
     m.def("strsvrstop", [](py::object svr, py::object cmds) -> void {
         strsvr_t* _sp_0 = rtkbind::extract_struct_ptr<strsvr_t>(svr, "svr", false, 1);
         rtkbind::MutCharPtrArray _cp_1(cmds, "cmds", true, 0, false, 16);
         if (_sp_0) rtkbind::clamp_struct_counts(_sp_0);
+        if (!rtkbind::server_running(_sp_0)) return;
         strsvrstop(_sp_0, _cp_1.get());
+        _sp_0->thread = 0;
+        for (auto& c : _sp_0->conv) c = nullptr;
+        rtkbind::forget_server(_sp_0);
     }, py::arg("svr"), py::arg("cmds"));
     m.def("strsvrstat", [](py::object svr, py::object stat, py::object log_stat, py::object byte, py::object bps, py::object msg) -> void {
         strsvr_t* _sp_0 = rtkbind::extract_struct_ptr<strsvr_t>(svr, "svr", false, 1);
@@ -6596,14 +6633,33 @@ PYBIND11_MODULE(pyrtklib, m) {
         rtkbind::MutBuf<char> _cb_16(errmsg, "errmsg", false, 64);
         if (_sp_0) rtkbind::prepare_struct_for_c(_sp_0, svr, true);
         if (_sp_15) rtkbind::prepare_struct_for_c(_sp_15, moni, true);
-        if (!moni.is_none()) svr.attr("_keep_moni") = moni;
-        return rtksvrstart(_sp_0, cycle, buffsize, _nb_3.get(), _cp_4.get(), _nb_5.get(), navsel, _cp_7.get(), _cp_8.get(), _cp_9.get(), nmeacycle, nmeareq, _nb_12.get(), _sp_13, _sp_14, _sp_15, _cb_16.get());
+        if (rtkbind::server_running(_sp_0)) return 0;
+        if (!_sp_0->nav.eph || !_sp_0->obs[0][0].data) throw py::value_error("Call rtksvrinit first");
+        if (_sp_0->buff[0]) throw py::value_error("Reinitialize after a failed start");
+        buffsize = (std::max)(4096, buffsize);
+        rtkbind::check_strings(_cp_4.get(), 8, MAXSTRPATH);
+        rtkbind::check_strings(_cp_8.get(), 3, MAXRCVCMD);
+        rtkbind::check_strings(_cp_9.get(), 3, (std::min)(sizeof(_sp_0->raw[0].opt), sizeof(_sp_0->rtcm[0].opt)));
+        char empty_option[] = "";
+        for (int i = 0; i < 3; ++i) if (!_cp_9.get()[i]) _cp_9.get()[i] = empty_option;
+        double zero_pos[3] = {};
+        char error[MAXSTRPATH+128] = {};
+        auto session = std::make_unique<rtkbind::ServerSession>(buffsize, moni);
+        rtkbind::release_struct_owned(&_sp_0->rtk, svr);
+        int ok = rtkbind::start_server(_sp_0, std::move(session), [&]() { return rtksvrstart(_sp_0, cycle, buffsize, _nb_3.get(), _cp_4.get(), _nb_5.get(), navsel, _cp_7.get(), _cp_8.get(), _cp_9.get(), nmeacycle, nmeareq, (_nb_12.get() ? _nb_12.get() : zero_pos), _sp_13, _sp_14, _sp_15, error); });
+        rtkbind::set_fixed_cstr(_cb_16.get(), _cb_16.size(), error);
+        if (!ok) _sp_0->moni = nullptr;
+        return ok;
     }, py::arg("svr"), py::arg("cycle"), py::arg("buffsize"), py::arg("strs"), py::arg("paths"), py::arg("formats"), py::arg("navsel"), py::arg("cmds"), py::arg("cmds_periodic"), py::arg("rcvopts"), py::arg("nmeacycle"), py::arg("nmeareq"), py::arg("nmeapos"), py::arg("prcopt"), py::arg("solopt"), py::arg("moni"), py::arg("errmsg"));
     m.def("rtksvrstop", [](py::object svr, py::object cmds) -> void {
         rtksvr_t* _sp_0 = rtkbind::extract_struct_ptr<rtksvr_t>(svr, "svr", false, 1);
         rtkbind::MutCharPtrArray _cp_1(cmds, "cmds", true, 0, false, 3);
         if (_sp_0) rtkbind::clamp_struct_counts(_sp_0);
+        if (!rtkbind::server_running(_sp_0)) return;
         rtksvrstop(_sp_0, _cp_1.get());
+        _sp_0->thread = 0;
+        _sp_0->moni = nullptr;
+        rtkbind::forget_server(_sp_0);
     }, py::arg("svr"), py::arg("cmds"));
     m.def("rtksvropenstr", [](py::object svr, int index, int str, py::object path, py::object solopt) -> int {
         rtksvr_t* _sp_0 = rtkbind::extract_struct_ptr<rtksvr_t>(svr, "svr", false, 1);
@@ -6700,9 +6756,11 @@ PYBIND11_MODULE(pyrtklib, m) {
         dl_test(ts, te, ti, _sp_3, nurl, _cp_5.get(), nsta, _cb_7.get(), ncol, datefmt, _fw_10.get());
     }, py::arg("ts"), py::arg("te"), py::arg("ti"), py::arg("urls"), py::arg("nurl"), py::arg("stas"), py::arg("nsta"), py::arg("dir"), py::arg("ncol"), py::arg("datefmt"), py::arg("fp_path"), py::arg("fp_mode"));
     m.def("gis_read", [](py::object file, py::object gis, int layer) -> int {
+        if (layer < 0 || layer >= MAXGISLAYER) throw py::index_error("GIS layer out of range");
         rtkbind::NormPath _cb_0(file, "file", false);
         gis_t* _sp_1 = rtkbind::extract_struct_ptr<gis_t>(gis, "gis", false, 1);
         if (_sp_1) rtkbind::clamp_struct_counts(_sp_1);
+        if (std::strlen(_cb_0.get()) > 1019) throw py::value_error("GIS path too long");
         return gis_read(_cb_0.get(), _sp_1, layer);
     }, py::arg("file"), py::arg("gis"), py::arg("layer"));
     m.def("settspan", [](gtime_t ts, gtime_t te) -> void {

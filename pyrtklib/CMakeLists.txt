@@ -31,6 +31,8 @@ foreach(_line IN LISTS RTK_SRC_LINES)
     endif()
 endforeach()
 
+include(server_fields.cmake)
+
 # In b34 rescode() skips atmospheric modelling on iteration zero, but still
 # uses both delays and variances. Initialize them as demo5 does. Keep the
 # pinned submodule untouched and fail visibly if upstream changes this code.

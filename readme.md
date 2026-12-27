@@ -19,7 +19,7 @@
    - Non-intrusive Win32 wide-character (`UTF-16`) filesystem bridge supports **Chinese / non-ASCII Unicode paths** (plus legacy Windows ANSI/GBK `bytes`), **both `/` and `\` separators** (including `*`/`?` wildcards), **extended-length paths exceeding `MAX_PATH` (260 characters)**, Unicode paths for external `.gz` decompression, and `RuntimeWarning` diagnostics with resolved paths when RINEX files are missing.
 5. **Full backward compatibility with [TASGNSS](https://github.com/PolyU-TASLAB/TASGNSS) & [TDL-GNSS](https://github.com/ebhrz/TDL-GNSS)**:
    - Unified factory `pyrtklib.zeros(T, shape)` alongside legacy `Arr1D*` / `Arr2D*` constructors and optional `.ptr`.
-   - Prebuilt wheels for **Python 3.8–3.13** across Linux (`x86_64`), macOS (`arm64` & `x86_64`), and Windows (`amd64`).
+   - Prebuilt wheels for **Python 3.8–3.14** across Linux (`x86_64`), macOS (`arm64` & `x86_64`), and Windows (`amd64`), powered by `pybind11 v3.0.4`.
 
 ### 2025.10.03
 We now support python 3.12 and 3.13. And we roughly adapt pyrtklib5 binding to [rtklib_demo5 2.5.0 EX](https://github.com/rtklibexplorer/RTKLIB). But it's not fully tested. Please kindly report issue when you have trouble. And we have a more pythonic frontend called [TASGNSS](https://github.com/PolyU-TASLAB/TASGNSS). Feel free to have try.
@@ -225,6 +225,7 @@ The package relies on both system version and python version. The release packag
 | 3.11 | &#x2705; | &#x2705; | &#x2705; | &#x2705; |
 | 3.12 | &#x2705; | &#x2705; | &#x2705; | &#x2705; |
 | 3.13 | &#x2705; | &#x2705; | &#x2705; | &#x2705; |
+| 3.14 | &#x2705; | &#x2705; | &#x2705; | &#x2705; |
 
 
 ### NumPy and RTKLIB 0.3.0

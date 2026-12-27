@@ -21,24 +21,40 @@ jobs:
           - os: ubuntu-latest
             python-version: 3.13
             cibw-build: cp313-manylinux_x86_64
+          - os: ubuntu-latest
+            python-version: "3.14"
+            cibw-build: cp314-manylinux_x86_64
+            cibw-version: "3.4.1"
           - os: macos-15
             python-version: 3.12
             cibw-build: cp312-macosx_arm64
           - os: macos-15
             python-version: 3.13
             cibw-build: cp313-macosx_arm64
+          - os: macos-15
+            python-version: "3.14"
+            cibw-build: cp314-macosx_arm64
+            cibw-version: "3.4.1"
           - os: macos-15-intel
             python-version: 3.12
             cibw-build: cp312-macosx_x86_64
           - os: macos-15-intel
             python-version: 3.13
             cibw-build: cp313-macosx_x86_64
+          - os: macos-15-intel
+            python-version: "3.14"
+            cibw-build: cp314-macosx_x86_64
+            cibw-version: "3.4.1"
           - os: windows-2022
             python-version: 3.12
             cibw-build: cp312-win_amd64
           - os: windows-2022
             python-version: 3.13
             cibw-build: cp313-win_amd64
+          - os: windows-2022
+            python-version: "3.14"
+            cibw-build: cp314-win_amd64
+            cibw-version: "3.4.1"
 
     steps:
       - uses: actions/checkout@v4
@@ -49,7 +65,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install cibuildwheel
-        run: python -m pip install cibuildwheel==2.23.3
+        run: python -m pip install cibuildwheel==${{ matrix.cibw-version || '2.23.3' }}
       - name: Build wheels
         run: cibuildwheel --output-dir wheelhouse
         env:

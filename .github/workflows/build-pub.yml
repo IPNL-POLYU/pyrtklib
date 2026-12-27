@@ -17,9 +17,6 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            python-version: 3.7
-            cibw-build: cp37-manylinux_x86_64
-          - os: ubuntu-latest
             python-version: 3.8
             cibw-build: cp38-manylinux_x86_64
           - os: ubuntu-latest
@@ -31,66 +28,65 @@ jobs:
           - os: ubuntu-latest
             python-version: 3.11
             cibw-build: cp311-manylinux_x86_64
-          - os: macos-14
+          - os: macos-15
             python-version: 3.8
             cibw-build: cp38-macosx_arm64
-          - os: macos-14
+          - os: macos-15
             python-version: 3.9
             cibw-build: cp39-macosx_arm64
-          - os: macos-14
+          - os: macos-15
             python-version: '3.10'
             cibw-build: cp310-macosx_arm64
-          - os: macos-14
+          - os: macos-15
             python-version: 3.11
             cibw-build: cp311-macosx_arm64
-          - os: macos-13
+          - os: macos-15-intel
             python-version: 3.8
             cibw-build: cp38-macosx_x86_64
-          - os: macos-13
+          - os: macos-15-intel
             python-version: 3.9
             cibw-build: cp39-macosx_x86_64
-          - os: macos-13
+          - os: macos-15-intel
             python-version: '3.10'
             cibw-build: cp310-macosx_x86_64
-          - os: macos-13
+          - os: macos-15-intel
             python-version: 3.11
             cibw-build: cp311-macosx_x86_64
-          - os: windows-2019
-            python-version: 3.6
-            cibw-build: cp36-win_amd64
-          - os: windows-2019
-            python-version: 3.7
-            cibw-build: cp37-win_amd64
-          - os: windows-2019
+          - os: windows-2022
             python-version: 3.8
             cibw-build: cp38-win_amd64
-          - os: windows-2019
+          - os: windows-2022
             python-version: 3.9
             cibw-build: cp39-win_amd64
-          - os: windows-2019
+          - os: windows-2022
             python-version: "3.10"
             cibw-build: cp310-win_amd64
-          - os: windows-2019
+          - os: windows-2022
             python-version: 3.11
             cibw-build: cp311-win_amd64
 
     steps:
-    - uses: actions/checkout@v3
-    - name: Set up Python
-      uses: actions/setup-python@v3
+    - uses: actions/checkout@v4
       with:
-        python-version: ${{ matrix.python-version }}
+        submodules: recursive
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
     - name: Install cibuildwheel
-      run: python -m pip install cibuildwheel
+      run: python -m pip install cibuildwheel==2.23.3
     - name: Build wheels
       run: cibuildwheel --output-dir wheelhouse
       env:
         CIBW_BUILD: ${{ matrix.cibw-build }}
-    
+        CIBW_ENVIRONMENT: "PYRTKLIB_TEST_INSTALLED=1"
+        CIBW_TEST_REQUIRES: pytest
+        CIBW_TEST_COMMAND: python -m pytest -q {project}/tests
+
     - name: Upload distributions
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
-        name: python-wheels
+        name: wheel-${{ matrix.cibw-build }}
         path: wheelhouse/*.whl
 
     # - name: Get version from setup.py
@@ -136,9 +132,10 @@ jobs:
 
     steps:
       - name: Retrieve release distributions
-        uses: actions/download-artifact@v3
+        uses: actions/download-artifact@v4
         with:
-          name: python-wheels
+          pattern: wheel-*
+          merge-multiple: true
           path: dist/
 
       - name: Publish release distributions to PyPI

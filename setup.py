@@ -1,93 +1,94 @@
 import os
 import pathlib
-from setuptools import setup
-from setuptools import Extension
-from setuptools.command.build_ext import build_ext
-import distutils.sysconfig
+import re
 import subprocess
+import sys
+import sysconfig
+import tempfile
+from contextlib import nullcontext
+from setuptools import Extension, setup
+from setuptools.command.build_ext import build_ext
 
-pyinc = distutils.sysconfig.get_python_inc()
+PKG_NAME = "pyrtklib"
+
 
 class CMakeExtension(Extension):
-    def __init__(self, name):
+    def __init__(self, name, sourcedir=""):
         super().__init__(name, sources=[])
+        self.sourcedir = str(pathlib.Path(sourcedir).resolve())
 
 
 class BuildExt(build_ext):
-    def run(self):
-        for ext in self.extensions:
-            if isinstance(ext, CMakeExtension):
-                self.build_cmake(ext)
-        super().run()
+    def build_extension(self, ext):
+        if not isinstance(ext, CMakeExtension):
+            return super().build_extension(ext)
 
-    def build_cmake(self, ext):
+        ext_fullpath = pathlib.Path(self.get_ext_fullpath(ext.name)).resolve()
+        output_dir = ext_fullpath.parent
+        output_dir.mkdir(parents=True, exist_ok=True)
 
-        cwd = pathlib.Path().absolute()
-
-        build_temp = f"{pathlib.Path(self.build_temp)}/{ext.name}"
-        os.makedirs(build_temp, exist_ok=True)
-        extdir = pathlib.Path(self.get_ext_fullpath(ext.name))
-        extdir.mkdir(parents=True, exist_ok=True)
+        build_temp = pathlib.Path(self.build_temp).resolve()
+        build_temp.mkdir(parents=True, exist_ok=True)
+        # Guard against Windows MAX_PATH / CMAKE_OBJECT_PATH_MAX in deep pip-install temp paths
+        tmp_ctx = (
+            tempfile.TemporaryDirectory(prefix="rtkb_")
+            if (os.name == "nt" and len(str(build_temp)) > 70)
+            else nullcontext(str(build_temp))
+        )
 
         config = "Debug" if self.debug else "Release"
-        cmake_args = [
-            "-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=" + str(extdir.parent.absolute())+"/pyrtklib",
-            "-DCMAKE_BUILD_TYPE=" + config,
-            "-DPYTHON_INCLUDE_DIR="+pyinc
-        ]
-        if self.debug:
-            cmake_args.append("-DDEBUG=ON")
+        pyinc = sysconfig.get_path("include")
+        ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or (".pyd" if os.name == "nt" else ".so")
 
-        if os.sys.platform == "darwin":
-                #gcc_version_output = subprocess.check_output(["brew", "list", "--versions", "gcc"])
-                #gcc_version = gcc_version_output.decode("utf-8").split()[1].split('.')[0]
-                #gcc_path = '/'.join(subprocess.check_output(['which','gcc-13']).decode('utf8').split('/')[:-1])
-                #cmake_args.append("-DCMAKE_C_COMPILER="+gcc_path+'/gcc-'+gcc_version)
-                #cmake_args.append("-DCMAKE_CXX_COMPILER="+gcc_path+'/g++-'+gcc_version)
-                cmake_args.append("-DDARWIN=ON")
-                print("macos config successfully")
+        cmake_args = [
+            f"-DPYRTKLIB_OUTPUT_DIR={output_dir}",
+            f"-DPYRTKLIB_EXT_SUFFIX={ext_suffix}",
+            f"-DCMAKE_BUILD_TYPE={config}",
+            f"-DPYTHON_INCLUDE_DIR={pyinc}",
+            f"-DPYTHON_EXECUTABLE={sys.executable}",
+            f"-DPython_EXECUTABLE={sys.executable}",
+            f"-DPYBIND11_PYTHON_VERSION={sys.version_info.major}.{sys.version_info.minor}",
+        ]
+
+        if sys.platform == "darwin":
+            archs = re.findall(r"-arch\s+(\S+)", os.environ.get("ARCHFLAGS", ""))
+            if archs:
+                cmake_args.append(f"-DCMAKE_OSX_ARCHITECTURES={';'.join(archs)}")
 
         if os.name == "nt":
-            cmake_args += [
-                "-DCMAKE_GENERATOR=Visual Studio 17 2022",  # or your specific Visual Studio version
-                "-A", "x64",  # or your specific architecture
-                "-DCMAKE_C_FLAGS_RELEASE=/MT",
-                "-DCMAKE_CXX_FLAGS_RELEASE=/MT",
-                "-DWIN32=ON",
-                "-DCMAKE_CXX_FLAGS=/bigobj /DWIN32",  # 添加 /bigobj 和 /DWIN32 选项
-                "-DCMAKE_C_FLAGS=/bigobj /DWIN32",  # 添加 /bigobj 和 /DWIN32 选项
-                "-DCMAKE_EXE_LINKER_FLAGS=/bigobj",  # 添加 /bigobj 选项
-                "-DCMAKE_SHARED_LINKER_FLAGS=/bigobj",  # 添加 /bigobj 选项
-                "-DADDITIONAL_LIBRARIES=winmm;ws2_32"
-            ]
-            print("Windows config successfully")
+            gen = os.environ.get("CMAKE_GENERATOR", "")
+            if not gen or "Visual Studio" in gen:
+                cmake_args += ["-A", "x64"]
 
         build_args = ["--config", config]
+        if os.name == "nt":
+            build_args += ["--parallel"]
+        else:
+            build_args += ["--", f"-j{min(os.cpu_count() or 4, 8)}"]
 
-        if os.name != "nt":
-            build_args += ["--", "-j8"]
-
-        os.chdir(build_temp)
-        self.spawn(["cmake", f"{str(cwd)}/{ext.name}"] + cmake_args)
         if not self.dry_run:
-            self.spawn(["cmake", "--build", "."] + build_args)
-        os.chdir(str(cwd))
+            with tmp_ctx as bdir:
+                subprocess.check_call(["cmake", ext.sourcedir] + cmake_args, cwd=str(bdir))
+                subprocess.check_call(["cmake", "--build", "."] + build_args, cwd=str(bdir))
 
 
-pyrtklib = CMakeExtension("pyrtklib")
+HERE = pathlib.Path(__file__).resolve().parent
 
-setup(name="pyrtklib",
-      version="0.2.7",
-      description="This is a python binding for rtklib",
-      author="Runzhi Hu",
-      author_email = "run-zhi.hu@connect.polyu.hk",
-      url = "https://github.com/IPNL-POLYU/pyrtklib",
-      packages=["pyrtklib"],
-      package_data={
-        'pyrtklib':['pyrtklib.pyi','__init__.py']
-      },
-      ext_modules=[pyrtklib],  
-      cmdclass={"build_ext": BuildExt},
-      long_description=open('readme.md').read(),
-      long_description_content_type='text/markdown',
+setup(
+    name="pyrtklib",
+    version="0.3.0",
+    description="Python binding for RTKLIB v2.4.3-b34 (zero-copy NumPy & safe CArray)",
+    author="Runzhi Hu",
+    author_email="run-zhi.hu@connect.polyu.hk",
+    url="https://github.com/IPNL-POLYU/pyrtklib",
+    packages=["pyrtklib"],
+    package_data={
+        "pyrtklib": ["pyrtklib.pyi", "__init__.pyi", "py.typed"],
+    },
+    ext_modules=[CMakeExtension("pyrtklib.pyrtklib", sourcedir=str(HERE / "pyrtklib"))],
+    cmdclass={"build_ext": BuildExt},
+    install_requires=["numpy"],
+    python_requires=">=3.8",
+    long_description=(HERE / "readme.md").read_text(encoding="utf-8"),
+    long_description_content_type="text/markdown",
 )

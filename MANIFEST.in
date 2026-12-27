@@ -1,0 +1,10 @@
+include LICENSE readme.md gen_rtk.py
+include pyrtklib/CMakeLists.txt pyrtklib/cbind.h pyrtklib/rtk_sources.txt pyrtklib/pyrtklib.cpp
+include pyrtklib/pyrtklib.pyi pyrtklib/__init__.pyi pyrtklib/py.typed
+recursive-include pyrtklib/pybind11 *
+recursive-include third_party/RTKLIB/src *.c *.h
+global-exclude *.pyd *.so *.dylib *.dll *.obj *.o *.pyc __pycache__
+prune build
+prune dist
+prune tests
+prune example

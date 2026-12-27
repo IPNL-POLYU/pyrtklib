@@ -13,6 +13,7 @@ jobs:
   build:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
@@ -113,12 +114,13 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install cibuildwheel
-        run: python -m pip install cibuildwheel==${{ matrix.cibw-version || '2.23.3' }}
+        run: python -m pip install cibuildwheel==3.4.1
       - name: Build wheels
         run: cibuildwheel --output-dir wheelhouse
         env:
           CIBW_BUILD: ${{ matrix.cibw-build }}
           CIBW_ENVIRONMENT: "PYRTKLIB_TEST_INSTALLED=1"
+          CIBW_ENVIRONMENT_MACOS: "PYRTKLIB_TEST_INSTALLED=1 MACOSX_DEPLOYMENT_TARGET=10.14"
           CIBW_TEST_REQUIRES: pytest
           CIBW_TEST_COMMAND: python -m pytest -q {project}/tests
       - name: Upload individual wheel artifact

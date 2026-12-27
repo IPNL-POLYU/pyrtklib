@@ -97,7 +97,11 @@ def test_ansi_rinex_paths(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     # Use the actual ANSI code page, including GBK on Chinese Windows.
     for text in ("测站", "é", "日"):
-        if text.encode("mbcs").decode("mbcs") == text and text.encode("mbcs") != text.encode():
+        try:
+            encoded = text.encode("mbcs")
+        except UnicodeEncodeError:
+            continue
+        if encoded.decode("mbcs", "replace") == text and encoded != text.encode():
             break
     else:
         pytest.skip("No distinct ANSI encoding available")
